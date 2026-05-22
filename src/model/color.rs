@@ -12,15 +12,15 @@ pub enum Color {
 }
 
 impl Color {
-    /// 从字符创建颜色
+    /// 从字符串创建颜色
     ///
-    /// - `'B'` 或 `'b'` → 黑子
-    /// - `'W'` 或 `'w'` → 白子
-    /// - 其他字符 → None
-    pub fn from_char(c: char) -> Option<Self> {
-        match c {
-            'B' | 'b' => Some(Color::Black),
-            'W' | 'w' => Some(Color::White),
+    /// - `B` 或 `b` → 黑子
+    /// - `W` 或 `w` → 白子
+    /// - 其他字符串 → None
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "B" | "b" => Some(Color::Black),
+            "W" | "w" => Some(Color::White),
             _ => None,
         }
     }

@@ -374,3 +374,16 @@ impl fmt::Display for Property {
         }
     }
 }
+
+use crate::model::{Color, Move};
+
+/// 将 SGF 着法属性字符串转换为 Move
+///
+/// 空字符串表示 pass
+pub fn property_str_to_move(s: &str, color: Color, board_size: u8) -> Option<Move> {
+    if s.is_empty() {
+        Some(Move::pass(color))
+    } else {
+        crate::model::Point::from_sgf(s, board_size).map(|pt| Move::new(color, pt))
+    }
+}

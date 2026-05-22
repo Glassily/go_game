@@ -348,7 +348,7 @@ impl GoRecord {
         if let Some(p) = parent {
             for &child in self.tree.get_children(p) {
                 if let Some(node) = self.tree.get_node(child) {
-                    if let Some(mv) = node_to_move(node, self.board.size) {
+                    if let Some(mv) = node.to_move(self.board.size) {
                         moves.push(mv);
                     }
                 }
@@ -543,16 +543,14 @@ impl GoRecord {
 
         // 检查节点是否包含着法或设置属性
         let has_move_or_setup = |node: &Node, is_root: bool| -> bool {
-            if node.contains(Property::B) || node.contains(Property::W) {
+            if node.has_move() {
                 return true;
             }
             // 根节点的设置属性不计入着法计数（handicap stones）
             if is_root {
                 return false;
             }
-            node.contains(Property::AB)
-                || node.contains(Property::AW)
-                || node.contains(Property::AE)
+            node.has_setup()
         };
 
         // 遍历从根到当前位置的路径
@@ -563,7 +561,7 @@ impl GoRecord {
                         move_count += 1;
                     }
                     if let Some(pl) = node.get_first(Property::PL) {
-                        last_pl = parse_pl_property(pl);
+                        last_pl = Color::from_str(pl);
                     }
                 }
                 n = p;
@@ -573,7 +571,7 @@ impl GoRecord {
                     move_count += 1;
                 }
                 if let Some(pl) = node.get_first(Property::PL) {
-                    last_pl = parse_pl_property(pl);
+                    last_pl = Color::from_str(pl);
                 }
             }
         } else if let Some(root) = self.tree.get_root() {
@@ -582,7 +580,7 @@ impl GoRecord {
                     move_count += 1;
                 }
                 if let Some(pl) = node.get_first(Property::PL) {
-                    last_pl = parse_pl_property(pl);
+                    last_pl = Color::from_str(pl);
                 }
             }
         }
@@ -1109,15 +1107,6 @@ impl GoRecord {
 // 辅助函数
 // ============================================================================
 
-/// 解析 PL 属性值
-fn parse_pl_property(value: &str) -> Option<Color> {
-    match value.to_uppercase().as_str() {
-        "W" => Some(Color::White),
-        "B" => Some(Color::Black),
-        _ => None,
-    }
-}
-
 /// 将节点属性应用到棋盘
 ///
 /// 处理顺序：
@@ -1170,7 +1159,7 @@ fn apply_node_to_board(
     // B：黑棋着法
     if let Some(v) = node.get(&Property::B) {
         if let Some(s) = v.first() {
-            if let Some(mv) = property_str_to_move(s, Color::Black, size) {
+            if let Some(mv) = crate::sgf::property_str_to_move(s, Color::Black, size) {
                 let (captured, ko) = board.apply_move_uncheck(&mv);
                 *black_captures += captured.len();
                 *ko_point = ko;
@@ -1181,50 +1170,12 @@ fn apply_node_to_board(
     // W：白棋着法
     if let Some(v) = node.get(&Property::W) {
         if let Some(s) = v.first() {
-            if let Some(mv) = property_str_to_move(s, Color::White, size) {
+            if let Some(mv) = crate::sgf::property_str_to_move(s, Color::White, size) {
                 let (captured, ko) = board.apply_move_uncheck(&mv);
                 *white_captures += captured.len();
                 *ko_point = ko;
             }
         }
-    }
-}
-
-/// 从节点中提取着法
-///
-/// 返回 (颜色, 位置)，pass 时位置为 None
-fn node_to_move(node: &Node, size: u8) -> Option<(Color, Option<Point>)> {
-    if let Some(v) = node.get(&Property::B) {
-        if let Some(s) = v.first() {
-            let pt = if s.is_empty() {
-                None
-            } else {
-                Point::from_sgf(s, size)
-            };
-            return Some((Color::Black, pt));
-        }
-    }
-    if let Some(v) = node.get(&Property::W) {
-        if let Some(s) = v.first() {
-            let pt = if s.is_empty() {
-                None
-            } else {
-                Point::from_sgf(s, size)
-            };
-            return Some((Color::White, pt));
-        }
-    }
-    None
-}
-
-/// 将 SGF 属性字符串转换为着法
-///
-/// 空字符串表示 pass
-fn property_str_to_move(s: &str, color: Color, board_size: u8) -> Option<Move> {
-    if s.is_empty() {
-        Some(Move::pass(color))
-    } else {
-        Point::from_sgf(s, board_size).map(|pt| Move::new(color, pt))
     }
 }
 

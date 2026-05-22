@@ -1,4 +1,4 @@
-use crate::sgf::property::Property;
+use crate::{Move, model::{Color, Point}, sgf::property::Property};
 use std::collections::{HashMap, VecDeque};
 
 /// 游戏树节点结构
@@ -50,6 +50,78 @@ impl Node {
     /// 检查是否包含指定属性
     pub fn contains(&self, prop: Property) -> bool {
         self.data.contains_key(&prop)
+    }
+
+    /// 检查是否包含着法属性（B 或 W）
+    pub fn has_move(&self) -> bool {
+        self.contains(Property::B) || self.contains(Property::W)
+    }
+
+    /// 检查是否包含设置属性（AB、AW 或 AE）
+    pub fn has_setup(&self) -> bool {
+        self.contains(Property::AB) || self.contains(Property::AW) || self.contains(Property::AE)
+    }
+
+    /// 检查是否包含着法或设置属性
+    pub fn has_move_or_setup(&self) -> bool {
+        self.has_move() || self.has_setup()
+    }
+
+    /// 获取节点对应的着法颜色
+    ///
+    /// 如果节点包含 B，返回 Black；如果包含 W，返回 White；否则返回 None
+    pub fn color(&self) -> Option<Color> {
+        if self.contains(Property::B) {
+            Some(Color::Black)
+        } else if self.contains(Property::W) {
+            Some(Color::White)
+        } else {
+            None
+        }
+    }
+
+    /// 从节点提取着法
+    ///
+    /// 返回 (颜色, 位置)，pass 时位置为 None
+    pub fn to_move(&self, size: u8) -> Option<(Color, Option<Point>)> {
+        if let Some(v) = self.get(&Property::B) {
+            if let Some(s) = v.first() {
+                let pt = if s.is_empty() {
+                    None
+                } else {
+                    Point::from_sgf(s, size)
+                };
+                return Some((Color::Black, pt));
+            }
+        }
+        if let Some(v) = self.get(&Property::W) {
+            if let Some(s) = v.first() {
+                let pt = if s.is_empty() {
+                    None
+                } else {
+                    Point::from_sgf(s, size)
+                };
+                return Some((Color::White, pt));
+            }
+        }
+        None
+    }
+
+    /// 从节点提取完整着法
+    ///
+    /// 返回 `Move`，pass 时返回 `Move::pass(color)`
+    pub fn to_move_full(&self, size: u8) -> Option<Move> {
+        if let Some(v) = self.get(&Property::B) {
+            if let Some(s) = v.first() {
+                return crate::sgf::property_str_to_move(s, Color::Black, size);
+            }
+        }
+        if let Some(v) = self.get(&Property::W) {
+            if let Some(s) = v.first() {
+                return crate::sgf::property_str_to_move(s, Color::White, size);
+            }
+        }
+        None
     }
 }
 
@@ -157,6 +229,44 @@ impl GameTree {
     /// 获取根节点索引
     pub fn get_root(&self) -> Option<usize> {
         self.root_index
+    }
+
+    /// 计算从根到指定节点的路径中着法数量
+    ///
+    /// 只统计包含 B 或 W 属性的节点
+    pub fn move_count_to(&self, idx: usize) -> usize {
+        let mut count = 0usize;
+        let mut n = Some(idx);
+
+        while let Some(i) = n {
+            if let Some(node) = self.get_node(i) {
+                if node.has_move() {
+                    count += 1;
+                }
+            }
+            n = self.get_parent(i);
+        }
+
+        count
+    }
+
+    /// 计算从根到指定节点的路径中设置属性节点数量
+    ///
+    /// 统计 AB/AW/AE 属性（不包括根节点）
+    pub fn setup_count_to(&self, idx: usize) -> usize {
+        let mut count = 0usize;
+        let mut n = self.get_parent(idx);
+
+        while let Some(i) = n {
+            if let Some(node) = self.get_node(i) {
+                if node.has_setup() {
+                    count += 1;
+                }
+            }
+            n = self.get_parent(i);
+        }
+
+        count
     }
 
     /// 删除子树

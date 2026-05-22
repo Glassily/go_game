@@ -1,7 +1,7 @@
 use crate::model::{Color as ModelColor, Point};
 use crate::sgf::property::Property;
 use crate::sgf::tree::GameTree;
-use crate::{Board, IllegalMoveError, Move};
+use crate::{Board, Color, IllegalMoveError, Move};
 use std::collections::HashSet;
 
 /// SGF 验证错误类型
@@ -135,10 +135,8 @@ impl SgfValidator {
                 initial_next_turn = ModelColor::White;
             }
             if let Some(pl) = node.get_first(Property::PL) {
-                if pl == "W" {
-                    initial_next_turn = ModelColor::White;
-                } else if pl == "B" {
-                    initial_next_turn = ModelColor::Black;
+                if let Some(color) = Color::from_str(pl) {
+                    initial_next_turn = color;
                 }
             }
         }
@@ -337,16 +335,8 @@ impl SgfValidator {
             next_turn = ModelColor::White;
         }
 
-        let mut has_move = false;
-        let mut has_setup = false;
-        for prop in node.data.keys() {
-            match prop {
-                Property::B | Property::W => has_move = true,
-                Property::AB | Property::AW | Property::AE => has_setup = true,
-                _ => {}
-            }
-        }
-        if has_move && has_setup {
+        // 检查设置属性与着法属性是否混用
+        if node.has_move() && node.has_setup() {
             result
                 .errors
                 .push(ValidationError::SetupAndMoveMixed { node_idx: idx });
@@ -446,10 +436,8 @@ impl SgfValidator {
                         }
                     }
                     if let Some(pl) = node.get_first(Property::PL) {
-                        if pl == "W" {
-                            next_turn = ModelColor::White;
-                        } else if pl == "B" {
-                            next_turn = ModelColor::Black;
+                        if let Some(color) = Color::from_str(pl) {
+                            next_turn = color;
                         }
                     } else {
                         next_turn = expected.opposite();

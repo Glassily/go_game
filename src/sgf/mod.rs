@@ -10,7 +10,7 @@ mod validator;
 
 pub use exporter::SgfExporter;
 pub use parser::{ParseError, SgfParser};
-pub use property::Property;
+pub use property::{Property, property_str_to_move};
 pub use tree::{GameTree, Node, TreeError};
 pub use validator::{SgfValidator, ValidationError, ValidationResult};
 
