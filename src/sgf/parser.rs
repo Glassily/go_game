@@ -81,11 +81,22 @@ impl SgfParser {
     }
 
     /// 解析 SGF 集合（顶层结构）
+    ///
+    /// SGF 标准允许一个文件包含多个游戏树：(;...)(;...)
     fn parse_collection(&mut self) -> Result<()> {
         self.expect('(')?;
         let mut parent_stack = vec![None];
         self.parse_game_tree(&mut parent_stack)?;
         self.expect(')')?;
+
+        while self.pos < self.input.len() && self.input[self.pos] == '(' {
+            self.pos += 1;
+            let mut new_stack = vec![None];
+            self.parse_game_tree(&mut new_stack)?;
+            if self.pos < self.input.len() && self.input[self.pos] == ')' {
+                self.pos += 1;
+            }
+        }
         Ok(())
     }
 

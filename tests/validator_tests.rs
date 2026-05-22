@@ -125,3 +125,122 @@ fn test_unknown_property_strict_warning() {
             .any(|e| matches!(e, go_game::ValidationError::UnknownProperty { .. }))
     );
 }
+
+#[test]
+fn test_setup_overwrites_existing_stone() {
+    let sgf = "(;FF[4]SZ[9]AB[dd];AB[dd];W[ee])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(
+        !res.is_valid(),
+        "AB should not overwrite existing stones from earlier AB"
+    );
+}
+
+#[test]
+fn test_handicap_first_move_must_be_white() {
+    let sgf = "(;FF[4]SZ[9]HA[2]AB[dd][ff];B[aa])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(!res.is_valid(), "First move after handicap must be white");
+}
+
+#[test]
+fn test_handicap_first_move_white_is_valid() {
+    let sgf = "(;FF[4]SZ[9]HA[2]AB[dd][ff];W[aa];B[bb])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(
+        res.is_valid(),
+        "First move after handicap being white should be valid"
+    );
+}
+
+#[test]
+fn test_pl_property_white_first() {
+    let sgf = "(;FF[4]SZ[9]PL[W];W[aa];B[bb])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(res.is_valid(), "PL[W] should allow white to move first");
+}
+
+#[test]
+fn test_pl_property_black_first() {
+    let sgf = "(;FF[4]SZ[9]PL[B];B[aa])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(res.is_valid(), "PL[B] should allow black to move first");
+}
+
+#[test]
+fn test_pl_property_violates_turn_order() {
+    let sgf = "(;FF[4]SZ[9]PL[W];B[aa])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(!res.is_valid(), "PL[W] followed by B should be an error");
+}
+
+#[test]
+fn test_ae_removes_stone() {
+    let sgf = "(;FF[4]SZ[9]AB[aa];AE[aa];B[bb])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(res.is_valid(), "AE should be able to remove placed stones");
+}
+
+#[test]
+fn test_komi_validation_valid() {
+    let sgf = "(;FF[4]SZ[9]KM[6.5];B[aa])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(res.is_valid(), "Valid komi value should pass");
+}
+
+#[test]
+fn test_komi_validation_invalid() {
+    let sgf = "(;FF[4]SZ[9]KM[invalid];B[aa])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(!res.is_valid(), "Invalid komi value should fail validation");
+}
+
+#[test]
+fn test_komi_validation_out_of_range() {
+    let sgf = "(;FF[4]SZ[9]KM[200];B[aa])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(
+        !res.is_valid(),
+        "Komi value out of reasonable range should fail"
+    );
+}
+
+#[test]
+fn test_aw_and_ab_same_point() {
+    let sgf = "(;FF[4]SZ[9]AB[aa]AW[aa])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(
+        !res.is_valid(),
+        "Same point in AB and AW should be an error"
+    );
+}
+
+#[test]
+fn test_duplicate_property_warning() {
+    let sgf = "(;FF[4]SZ[9];B[aa];B[bb];B[cc])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(!res.is_valid(), "Duplicate B properties should be flagged");
+}
+
+#[test]
+fn test_valid_handicap_9() {
+    let sgf = "(;FF[4]SZ[19]HA[9]AB[dd][pd][pp][dp][jj][dj][pj][jp][jn];W[ee])";
+    let tree = parse(sgf).unwrap();
+    let res = validate(&tree);
+    assert!(
+        res.is_valid(),
+        "9 stone handicap with white first should be valid"
+    );
+}

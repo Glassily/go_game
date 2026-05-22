@@ -47,6 +47,14 @@ pub enum ValidationError {
     EmptyTree,
     /// 无效的节点引用
     InvalidNodeReference { index: usize, context: String },
+    /// 设置属性与落子属性混用
+    ///
+    /// SGF 标准规定 AB/AW/AE 不能与 B/W 在同一节点中混用
+    SetupAndMoveMixed { node_idx: usize },
+    /// 根节点缺少必需属性（严格模式警告）
+    RootMissingProperty { prop: String, node_idx: usize },
+    /// 根节点包含落子属性（严格模式警告）
+    RootContainsMove { node_idx: usize },
 }
 
 /// 验证结果结构
@@ -103,21 +111,38 @@ impl SgfValidator {
             }
         };
 
+        if self.strict {
+            self.validate_root_strict(tree, root_idx, &mut result);
+        }
+
         let (board_size, handicap) = match self.parse_root_metadata(tree, root_idx, &mut result) {
             Ok(v) => v,
             Err(_) => return result,
         };
 
         let initial_board = Board::new(board_size);
-        let mut board =
-            self.apply_setup(&initial_board, tree.get_node(root_idx).unwrap(), board_size);
-        board = self.apply_handicap(&board, handicap);
+        let (board, setup_errors) = self.apply_setup(
+            &initial_board,
+            tree.get_node(root_idx).unwrap(),
+            board_size,
+            root_idx,
+        );
+        result.errors.extend(setup_errors);
 
-        let initial_next_turn = if handicap > 1 {
-            ModelColor::White
-        } else {
-            ModelColor::Black
-        };
+        let mut initial_next_turn = ModelColor::Black;
+        if let Some(node) = tree.get_node(root_idx) {
+            if handicap > 1 {
+                initial_next_turn = ModelColor::White;
+            }
+            if let Some(pl) = node.get_first(Property::PL) {
+                if pl == "W" {
+                    initial_next_turn = ModelColor::White;
+                } else if pl == "B" {
+                    initial_next_turn = ModelColor::Black;
+                }
+            }
+        }
+
         self.validate_node(
             tree,
             root_idx,
@@ -131,6 +156,46 @@ impl SgfValidator {
             &mut result,
         );
         result
+    }
+
+    /// 严格模式下验证根节点
+    ///
+    /// 检查：
+    /// - 是否包含必需属性 FF、SZ
+    /// - 是否不包含落子属性 B/W
+    fn validate_root_strict(
+        &self,
+        tree: &GameTree,
+        root_idx: usize,
+        result: &mut ValidationResult,
+    ) {
+        let node = match tree.get_node(root_idx) {
+            Some(n) => n,
+            None => return,
+        };
+
+        if !node.contains(Property::FF) {
+            result.warnings.push(ValidationError::RootMissingProperty {
+                prop: "FF".into(),
+                node_idx: root_idx,
+            });
+        }
+        if !node.contains(Property::SZ) {
+            result.warnings.push(ValidationError::RootMissingProperty {
+                prop: "SZ".into(),
+                node_idx: root_idx,
+            });
+        }
+        if node.contains(Property::B) {
+            result
+                .warnings
+                .push(ValidationError::RootContainsMove { node_idx: root_idx });
+        }
+        if node.contains(Property::W) {
+            result
+                .warnings
+                .push(ValidationError::RootContainsMove { node_idx: root_idx });
+        }
     }
 
     /// 解析根节点元数据
@@ -173,69 +238,71 @@ impl SgfValidator {
     }
 
     /// 应用初始摆子（AB/AW/AE）
-    fn apply_setup(&self, board: &Board, node: &crate::sgf::tree::Node, size: u8) -> Board {
+    ///
+    /// 返回 (board, errors)，errors 包含摆子相关的验证错误
+    fn apply_setup(
+        &self,
+        board: &Board,
+        node: &crate::sgf::tree::Node,
+        size: u8,
+        node_idx: usize,
+    ) -> (Board, Vec<ValidationError>) {
         let mut b = board.clone();
+        let mut errors = Vec::new();
+
+        let mut ab_points: HashSet<Point> = HashSet::new();
+        let mut aw_points: HashSet<Point> = HashSet::new();
+
         for (prop, values) in &node.data {
-            if *prop == Property::AB || *prop == Property::AW {
-                let color = if *prop == Property::AB {
-                    ModelColor::Black
-                } else {
-                    ModelColor::White
-                };
-                for coord in values {
-                    if let Some(pt) = Point::from_sgf(coord, size) {
-                        b.set(pt, color);
+            match *prop {
+                Property::AB | Property::AW => {
+                    let is_ab = *prop == Property::AB;
+
+                    for coord in values {
+                        if let Some(pt) = Point::from_sgf(coord, size) {
+                            let already_in_ab = ab_points.contains(&pt);
+                            let already_in_aw = aw_points.contains(&pt);
+                            let already_placed = already_in_ab || already_in_aw;
+                            let conflict_with_other =
+                                (is_ab && already_in_aw) || (!is_ab && already_in_ab);
+
+                            if conflict_with_other {
+                                errors.push(ValidationError::SetupOverwritesStone {
+                                    coord: coord.clone(),
+                                    node_idx,
+                                });
+                            } else if already_placed {
+                            } else {
+                                b.set(
+                                    pt,
+                                    if is_ab {
+                                        ModelColor::Black
+                                    } else {
+                                        ModelColor::White
+                                    },
+                                );
+                                if is_ab {
+                                    ab_points.insert(pt);
+                                } else {
+                                    aw_points.insert(pt);
+                                }
+                            }
+                        }
                     }
                 }
-            } else if *prop == Property::AE {
-                for coord in values {
-                    if let Some(pt) = Point::from_sgf(coord, size) {
-                        b.remove(pt);
+                Property::AE => {
+                    for coord in values {
+                        if let Some(pt) = Point::from_sgf(coord, size) {
+                            b.remove(pt);
+                            ab_points.remove(&pt);
+                            aw_points.remove(&pt);
+                        }
                     }
                 }
+                _ => {}
             }
         }
-        b
-    }
-
-    /// 应用让子
-    ///
-    /// 在星位放置黑子
-    fn apply_handicap(&self, board: &Board, handicap: u8) -> Board {
-        if handicap <= 1 {
-            return board.clone();
-        }
-        let mut b = board.clone();
-        let size = board.size;
-        let star_points = self.get_handicap_points(handicap, size);
-        for pt in star_points {
-            if pt.is_valid(size) {
-                b.set(pt, ModelColor::Black);
-            }
-        }
-        b
-    }
-
-    /// 获取让子点坐标
-    ///
-    /// 返回星位坐标列表
-    fn get_handicap_points(&self, handicap: u8, size: u8) -> Vec<Point> {
-        let mut pts = Vec::new();
-        let stars = [
-            (3, 3),
-            (3, size - 4),
-            (size - 4, 3),
-            (size - 4, size - 4),
-            (size / 2, 3),
-            (size / 2, size - 4),
-            (3, size / 2),
-            (size - 4, size / 2),
-            (size / 2, size / 2),
-        ];
-        for &(x, y) in &stars[..(handicap as usize).min(stars.len())] {
-            pts.push(Point { x, y });
-        }
-        pts
+        (b, errors)
     }
 
     /// 验证单个节点
@@ -268,6 +335,21 @@ impl SgfValidator {
         let mut current_board = board.clone();
         if is_root && handicap > 1 {
             next_turn = ModelColor::White;
+        }
+
+        let mut has_move = false;
+        let mut has_setup = false;
+        for prop in node.data.keys() {
+            match prop {
+                Property::B | Property::W => has_move = true,
+                Property::AB | Property::AW | Property::AE => has_setup = true,
+                _ => {}
+            }
+        }
+        if has_move && has_setup {
+            result
+                .errors
+                .push(ValidationError::SetupAndMoveMixed { node_idx: idx });
         }
 
         let mut seen = HashSet::new();
@@ -363,17 +445,35 @@ impl SgfValidator {
                             }
                         }
                     }
-                    next_turn = expected.opposite();
+                    if let Some(pl) = node.get_first(Property::PL) {
+                        if pl == "W" {
+                            next_turn = ModelColor::White;
+                        } else if pl == "B" {
+                            next_turn = ModelColor::Black;
+                        }
+                    } else {
+                        next_turn = expected.opposite();
+                    }
                 }
-                Property::AB | Property::AW | Property::AE => {
+                Property::AB | Property::AW => {
+                    let color = if *prop == Property::AB {
+                        ModelColor::Black
+                    } else {
+                        ModelColor::White
+                    };
                     for coord in values {
                         if let Some(pt) = Point::from_sgf(coord, board_size) {
-                            if !pt.is_valid(board_size) {
-                                result.errors.push(ValidationError::CoordinateOutOfBounds {
-                                    coord: coord.clone(),
-                                    board_size,
-                                    node_idx: idx,
-                                });
+                            if pt.is_valid(board_size) {
+                                current_board.set(pt, color);
+                            }
+                        }
+                    }
+                }
+                Property::AE => {
+                    for coord in values {
+                        if let Some(pt) = Point::from_sgf(coord, board_size) {
+                            if pt.is_valid(board_size) {
+                                current_board.remove(pt);
                             }
                         }
                     }
