@@ -3,7 +3,7 @@ use egui::{Color32, Layout, Sense, Stroke, Vec2};
 use std::collections::HashMap;
 
 use go_game::model::{Color, Move, Point};
-use go_game::record::{FileError, GoRecord, NodeInfo, default_komi};
+use go_game::record::{FileError, GoRecord, NodeInfo, StoneMark, default_komi};
 use go_game::{Board, IllegalMoveError};
 
 const BUTTON_HEIGHT: f32 = 32.0;
@@ -139,6 +139,14 @@ pub struct GoGui {
     scroll_to_node: Option<usize>,
     /// 当前文件路径（用于 Save 操作）
     current_file_path: Option<std::path::PathBuf>,
+    /// 是否处于标记模式
+    marking_mode: bool,
+    /// 当前选择的标记类型
+    current_mark: StoneMark,
+    /// 是否显示标记选择面板
+    show_mark_panel: bool,
+    /// 落子次序偏移（0=正常，1=白先行）
+    move_order_offset: i8,
 }
 
 impl GoGui {
@@ -194,6 +202,10 @@ impl GoGui {
             board_rect: egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(0.0, 0.0)),
             scroll_to_node: None,
             current_file_path: None,
+            marking_mode: false,
+            current_mark: StoneMark::Circle,
+            show_mark_panel: false,
+            move_order_offset: 0,
         }
     }
 
@@ -291,22 +303,22 @@ impl GoGui {
 
             // 导航按钮行
             ui.horizontal(|ui| {
-                if ui.button("|<").clicked() {
+                if ui.button("|<").clicked() && !self.marking_mode {
                     self.record.go_first();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
-                if ui.button("<").clicked() {
+                if ui.button("<").clicked() && !self.marking_mode {
                     self.record.go_prev();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
-                if ui.button(">").clicked() {
+                if ui.button(">").clicked() && !self.marking_mode {
                     self.record.go_next();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
-                if ui.button(">|").clicked() {
+                if ui.button(">|").clicked() && !self.marking_mode {
                     self.record.go_last();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
@@ -316,6 +328,87 @@ impl GoGui {
                     self.record.current_move_number(),
                     self.record.total_moves()
                 ));
+
+                ui.separator();
+
+                let btn_color = Color32::from_rgb(200, 200, 200);
+                let order_btn = egui::Button::new("opposite")
+                    .min_size(Vec2::new(100.0, BUTTON_HEIGHT))
+                    .corner_radius(8.0);
+                if ui.add(order_btn.fill(btn_color)).clicked() {
+                    self.move_order_offset = 1 - self.move_order_offset;
+                }
+
+                ui.separator();
+
+                let mark_btn = egui::Button::new(if self.marking_mode {
+                    "Exit Mark [ON]"
+                } else {
+                    "Mark"
+                })
+                .min_size(Vec2::new(100.0, BUTTON_HEIGHT))
+                .corner_radius(8.0);
+                if ui
+                    .add(mark_btn.fill(if self.marking_mode {
+                        Color32::from_rgb(220, 100, 100)
+                    } else {
+                        Color32::from_rgb(200, 200, 200)
+                    }))
+                    .clicked()
+                {
+                    self.marking_mode = !self.marking_mode;
+                    if self.marking_mode {
+                        self.show_mark_panel = true;
+                    }
+                }
+
+                if self.marking_mode {
+                    ui.separator();
+                    ui.label("Mark: ");
+                    let is_letter_mark =
+                        matches!(self.current_mark, go_game::record::StoneMark::Letter(_));
+                    let btn = egui::Button::new("A")
+                        .min_size(Vec2::new(32.0, BUTTON_HEIGHT))
+                        .corner_radius(4.0);
+                    if ui
+                        .add(btn.fill(if is_letter_mark {
+                            Color32::from_rgb(100, 180, 100)
+                        } else {
+                            Color32::from_gray(200)
+                        }))
+                        .clicked()
+                    {
+                        self.current_mark = go_game::record::StoneMark::Letter(0);
+                    }
+
+                    for (mark, label) in [
+                        (go_game::record::StoneMark::Circle, "○"),
+                        (go_game::record::StoneMark::Triangle, "△"),
+                        (go_game::record::StoneMark::Square, "□"),
+                        (go_game::record::StoneMark::XMark, "X"),
+                    ]
+                    .iter()
+                    {
+                        let is_selected = self.current_mark == *mark;
+                        let btn = egui::Button::new(*label)
+                            .min_size(Vec2::new(32.0, BUTTON_HEIGHT))
+                            .corner_radius(4.0);
+                        if ui
+                            .add(btn.fill(if is_selected {
+                                Color32::from_rgb(100, 180, 100)
+                            } else {
+                                Color32::from_gray(200)
+                            }))
+                            .clicked()
+                        {
+                            self.current_mark = *mark;
+                        }
+                    }
+
+                    if ui.button("Clear All").clicked() {
+                        self.record.clear_marks();
+                    }
+                }
             });
         });
     }
@@ -534,20 +627,39 @@ impl GoGui {
                             last_move,
                             self.show_move_numbers,
                             &moves_to_show,
+                            &self.record.get_marks(),
                         );
 
-                        // 左键点击落子
-                        if response.clicked() && self.edit_mode && !self.show_context_window {
+                        // 左键点击处理
+                        if response.clicked() && !self.show_context_window {
                             if let Some(pos) = response.interact_pointer_pos() {
                                 if let Some(pt) =
                                     screen_pos_to_point(board_rect, pos, self.record.board_size())
                                 {
-                                    let next_color = self.record.next_to_move();
-                                    let mv = Move::new(next_color, pt);
-                                    if let Err(e) = self.record.add_move(mv) {
-                                        if !matches!(e, IllegalMoveError::Occupied) {
-                                            self.show_illegal_move_popup = true;
-                                            self.illegal_move_error = Some(format!("{:?}", e));
+                                    if self.marking_mode {
+                                        // 标记模式：切换标记
+                                        let marks = self.record.get_marks();
+                                        if let Some(existing) = marks.get(&pt) {
+                                            if *existing == self.current_mark {
+                                                self.record.remove_mark(pt);
+                                            } else {
+                                                self.record.set_mark(pt, self.current_mark);
+                                            }
+                                        } else {
+                                            self.record.set_mark(pt, self.current_mark);
+                                        }
+                                    } else if self.edit_mode {
+                                        // 普通模式：落子
+                                        let mut next_color = self.record.next_to_move();
+                                        if self.move_order_offset == 1 {
+                                            next_color = next_color.opposite();
+                                        }
+                                        let mv = Move::new(next_color, pt);
+                                        if let Err(e) = self.record.add_move(mv) {
+                                            if !matches!(e, IllegalMoveError::Occupied) {
+                                                self.show_illegal_move_popup = true;
+                                                self.illegal_move_error = Some(format!("{:?}", e));
+                                            }
                                         }
                                     }
                                 }
@@ -823,18 +935,35 @@ impl GoGui {
                     last_move,
                     self.show_move_numbers,
                     &moves_to_show,
+                    &self.record.get_marks(),
                 );
 
-                if response.clicked() && self.edit_mode && !self.show_context_window {
+                if response.clicked() && !self.show_context_window {
                     if let Some(pos) = response.interact_pointer_pos() {
                         if let Some(pt) =
                             screen_pos_to_point(board_rect, pos, self.record.board_size())
                         {
-                            let next_color = self.record.next_to_move();
-                            let mv = Move::new(next_color, pt);
-                            if let Err(e) = self.record.add_move(mv) {
-                                self.show_illegal_move_popup = true;
-                                self.illegal_move_error = Some(format!("{:?}", e));
+                            if self.marking_mode {
+                                let marks = self.record.get_marks();
+                                if let Some(existing) = marks.get(&pt) {
+                                    if *existing == self.current_mark {
+                                        self.record.remove_mark(pt);
+                                    } else {
+                                        self.record.set_mark(pt, self.current_mark);
+                                    }
+                                } else {
+                                    self.record.set_mark(pt, self.current_mark);
+                                }
+                            } else if self.edit_mode {
+                                let mut next_color = self.record.next_to_move();
+                                if self.move_order_offset == 1 {
+                                    next_color = next_color.opposite();
+                                }
+                                let mv = Move::new(next_color, pt);
+                                if let Err(e) = self.record.add_move(mv) {
+                                    self.show_illegal_move_popup = true;
+                                    self.illegal_move_error = Some(format!("{:?}", e));
+                                }
                             }
                         }
                     }
@@ -869,9 +998,13 @@ impl GoGui {
                     self.record.total_moves()
                 ));
                 ui.separator();
+                let mut next_color = self.record.next_to_move();
+                if self.move_order_offset == 1 {
+                    next_color = next_color.opposite();
+                }
                 ui.label(format!(
                     "Next: {}",
-                    if self.record.next_to_move() == Color::Black {
+                    if next_color == Color::Black {
                         "Black"
                     } else {
                         "White"
@@ -890,6 +1023,17 @@ impl GoGui {
                     if self.edit_mode { "ON" } else { "OFF" }
                 ));
                 ui.separator();
+                if self.marking_mode {
+                    let marks_count = self.record.get_marks().len();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Mark: {:?} ({})",
+                            self.current_mark, marks_count
+                        ))
+                        .color(Color32::from_rgb(200, 100, 100)),
+                    );
+                    ui.separator();
+                }
                 if ui.button("Comment").clicked() {
                     self.show_comment_panel = true;
                 }
@@ -1432,6 +1576,7 @@ impl GoGui {
                                 record = record.handicap(self.new_game_handicap);
                             }
                             self.record = record;
+                            self.marking_mode = false;
                             self.record
                                 .set_root_property(go_game::Property::GM, vec!["1".to_string()]);
                             self.record
@@ -1455,6 +1600,7 @@ impl GoGui {
                                 );
                             }
 
+                            self.record.go_first();
                             self.info_game_name.clear();
                             self.info_black.clear();
                             self.info_black_rank.clear();
@@ -1499,6 +1645,7 @@ impl GoGui {
 /// - `last_move`: 最后落子位置（红色高亮圈）
 /// - `show_move_numbers`: 是否显示手数
 /// - `moves_to_show`: 要显示手数的棋子列表
+/// - `board_marks`: 棋盘标记
 fn draw_board(
     ui: &mut egui::Ui,
     rect: egui::Rect,
@@ -1508,6 +1655,7 @@ fn draw_board(
     last_move: Option<(Option<Point>, Color)>,
     show_move_numbers: bool,
     moves_to_show: &[(Color, Option<Point>, usize)],
+    board_marks: &HashMap<Point, StoneMark>,
 ) {
     let painter = ui.painter_at(rect);
     let size = board.size as usize;
@@ -1683,6 +1831,78 @@ fn draw_board(
                         text_color,
                     );
                 }
+            }
+        }
+    }
+
+    // 绘制棋盘标记
+    for (pt, mark) in board_marks {
+        let cx = drawing_rect.left() + pt.x as f32 * cell;
+        let cy = drawing_rect.top() + pt.y as f32 * cell;
+        let mark_size = cell * 0.35;
+
+        match mark {
+            StoneMark::Circle => {
+                painter.circle_stroke(
+                    egui::pos2(cx, cy),
+                    mark_size,
+                    Stroke::new(2.5, Color32::from_rgb(220, 50, 50)),
+                );
+            }
+            StoneMark::Triangle => {
+                let p1 = egui::pos2(cx, cy - mark_size);
+                let p2 = egui::pos2(cx - mark_size * 0.866, cy + mark_size * 0.5);
+                let p3 = egui::pos2(cx + mark_size * 0.866, cy + mark_size * 0.5);
+                painter.add(egui::Shape::convex_polygon(
+                    vec![p1, p2, p3],
+                    Color32::from_rgb(50, 120, 220),
+                    Stroke::new(2.5, Color32::from_rgb(50, 120, 220)),
+                ));
+            }
+            StoneMark::Square => {
+                let half = mark_size * 0.8;
+                let p1 = egui::pos2(cx - half, cy - half);
+                let p2 = egui::pos2(cx + half, cy - half);
+                let p3 = egui::pos2(cx + half, cy + half);
+                let p4 = egui::pos2(cx - half, cy + half);
+                painter.add(egui::Shape::convex_polygon(
+                    vec![p1, p2, p3, p4],
+                    Color32::from_rgb(50, 180, 50).linear_multiply(0.0),
+                    Stroke::new(2.5, Color32::from_rgb(50, 180, 50)),
+                ));
+            }
+            StoneMark::XMark => {
+                let offset = mark_size * 0.7;
+                painter.line_segment(
+                    [
+                        egui::pos2(cx - offset, cy - offset),
+                        egui::pos2(cx + offset, cy + offset),
+                    ],
+                    Stroke::new(3.0, Color32::from_rgb(200, 50, 50)),
+                );
+                painter.line_segment(
+                    [
+                        egui::pos2(cx + offset, cy - offset),
+                        egui::pos2(cx - offset, cy + offset),
+                    ],
+                    Stroke::new(3.0, Color32::from_rgb(200, 50, 50)),
+                );
+            }
+            StoneMark::Letter(idx) => {
+                let letter = if *idx < 26 {
+                    (b'A' + *idx as u8) as char
+                } else {
+                    (b'a' + (*idx - 26) as u8) as char
+                };
+                let font_size = (cell * 0.5).max(10.0);
+                let font_id = egui::FontId::proportional(font_size);
+                painter.text(
+                    egui::pos2(cx, cy),
+                    egui::Align2::CENTER_CENTER,
+                    letter.to_string(),
+                    font_id,
+                    Color32::from_rgb(50, 100, 200),
+                );
             }
         }
     }

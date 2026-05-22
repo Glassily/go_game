@@ -3,7 +3,7 @@
 //! 提供完整的围棋对局管理功能，包括着法添加、撤销重做、棋盘状态重建、
 //! SGF 文件导入导出等。核心结构 `GoRecord` 管理游戏树和棋盘状态。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -32,6 +32,16 @@ impl From<ParseError> for FileError {
     fn from(err: ParseError) -> Self {
         FileError::Parse(err)
     }
+}
+
+/// 棋盘标记类型枚举
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoneMark {
+    Circle,
+    Triangle,
+    Square,
+    XMark,
+    Letter(usize),
 }
 
 // ============================================================================
@@ -1100,6 +1110,190 @@ impl GoRecord {
     /// 获取棋盘大小
     pub fn board_size(&self) -> u8 {
         self.board.size
+    }
+
+    // ========================================================================
+    // 棋盘标记管理
+    // ========================================================================
+
+    /// 获取当前节点的标记
+    pub fn get_marks(&self) -> HashMap<Point, StoneMark> {
+        let mut marks = HashMap::new();
+        let idx = match self.current_idx {
+            Some(i) => i,
+            None => return marks,
+        };
+
+        if let Some(node) = self.tree.get_node(idx) {
+            // CR: Circle
+            if let Some(cr_values) = node.get(&Property::CR) {
+                for coord in cr_values {
+                    if let Some(pt) = Point::from_sgf(coord, self.board.size) {
+                        marks.insert(pt, StoneMark::Circle);
+                    }
+                }
+            }
+            // TR: Triangle
+            if let Some(tr_values) = node.get(&Property::TR) {
+                for coord in tr_values {
+                    if let Some(pt) = Point::from_sgf(coord, self.board.size) {
+                        marks.insert(pt, StoneMark::Triangle);
+                    }
+                }
+            }
+            // SQ: Square
+            if let Some(sq_values) = node.get(&Property::SQ) {
+                for coord in sq_values {
+                    if let Some(pt) = Point::from_sgf(coord, self.board.size) {
+                        marks.insert(pt, StoneMark::Square);
+                    }
+                }
+            }
+            // MA: Mark / Cross
+            if let Some(ma_values) = node.get(&Property::MA) {
+                for coord in ma_values {
+                    if let Some(pt) = Point::from_sgf(coord, self.board.size) {
+                        marks.insert(pt, StoneMark::XMark);
+                    }
+                }
+            }
+            // LB: Label
+            if let Some(lb_values) = node.get(&Property::LB) {
+                for coord in lb_values {
+                    if let Some(pt) = Point::from_sgf(coord, self.board.size) {
+                        let label = coord.split(':').nth(1).unwrap_or("");
+                        let letter_idx = if label.len() == 1 {
+                            let c = label.chars().next().unwrap();
+                            if c.is_ascii_uppercase() {
+                                c as usize - 'A' as usize
+                            } else if c.is_ascii_lowercase() {
+                                c as usize - 'a' as usize + 26
+                            } else {
+                                0
+                            }
+                        } else {
+                            0
+                        };
+                        marks.insert(pt, StoneMark::Letter(letter_idx));
+                    }
+                }
+            }
+        }
+        marks
+    }
+
+    /// 设置当前节点的标记
+    pub fn set_mark(&mut self, pt: Point, mark: StoneMark) {
+        self.push_snapshot();
+        if let Some(idx) = self.current_idx {
+            let sgf = pt.to_sgf();
+            let props = [
+                Property::CR,
+                Property::TR,
+                Property::SQ,
+                Property::MA,
+                Property::LB,
+            ];
+
+            // 先获取 Letter 需要的下一个字母（如果有的话）
+            let lb_value = if matches!(mark, StoneMark::Letter(_)) {
+                let next_letter = self.get_next_letter_index();
+                Some(format!(
+                    "{}:{}",
+                    sgf,
+                    Self::letter_index_to_char(next_letter)
+                ))
+            } else {
+                None
+            };
+
+            if let Some(node) = self.tree.get_node_mut(idx) {
+                for prop in &props {
+                    if let Some(values) = node.data.get_mut(prop) {
+                        values.retain(|v| !v.starts_with(&sgf));
+                    }
+                }
+                // 添加新标记
+                match mark {
+                    StoneMark::Circle => {
+                        node.add_value(Property::CR, sgf);
+                    }
+                    StoneMark::Triangle => {
+                        node.add_value(Property::TR, sgf);
+                    }
+                    StoneMark::Square => {
+                        node.add_value(Property::SQ, sgf);
+                    }
+                    StoneMark::XMark => {
+                        node.add_value(Property::MA, sgf);
+                    }
+                    StoneMark::Letter(_) => {
+                        if let Some(value) = lb_value {
+                            node.add_value(Property::LB, value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 获取下一个可用的字母索引
+    fn get_next_letter_index(&self) -> usize {
+        let marks = self.get_marks();
+        let mut used_indices: HashSet<usize> = HashSet::new();
+        for mark in marks.values() {
+            if let StoneMark::Letter(idx) = mark {
+                used_indices.insert(*idx);
+            }
+        }
+        for i in 0..52 {
+            if !used_indices.contains(&i) {
+                return i;
+            }
+        }
+        0
+    }
+
+    /// 将字母索引转换为字符 (0-25 = A-Z, 26-51 = a-z)
+    fn letter_index_to_char(idx: usize) -> char {
+        if idx < 26 {
+            (b'A' + idx as u8) as char
+        } else {
+            (b'a' + (idx - 26) as u8) as char
+        }
+    }
+
+    /// 移除当前节点的指定标记
+    pub fn remove_mark(&mut self, pt: Point) {
+        self.push_snapshot();
+        if let Some(idx) = self.current_idx {
+            if let Some(node) = self.tree.get_node_mut(idx) {
+                let sgf = pt.to_sgf();
+                let props = [Property::CR, Property::TR, Property::SQ, Property::MA];
+                for prop in &props {
+                    if let Some(values) = node.data.get_mut(prop) {
+                        values.retain(|v| v != &sgf);
+                    }
+                }
+                if let Some(values) = node.data.get_mut(&Property::LB) {
+                    values.retain(|v| !v.starts_with(&format!("{}:", sgf)));
+                }
+            }
+        }
+    }
+
+    /// 清除当前节点的所有标记
+    pub fn clear_marks(&mut self) {
+        self.push_snapshot();
+        if let Some(idx) = self.current_idx {
+            if let Some(node) = self.tree.get_node_mut(idx) {
+                node.data.remove(&Property::CR);
+                node.data.remove(&Property::TR);
+                node.data.remove(&Property::SQ);
+                node.data.remove(&Property::MA);
+                node.data.remove(&Property::LB);
+            }
+        }
     }
 }
 
