@@ -180,8 +180,8 @@ fn test_handicap_load_sgf_with_ab() {
 
     assert_eq!(record.get_handicap(), 2);
     assert_eq!(record.next_to_move(), Color::White);
-    assert_eq!(record.board.get(Point::new(6, 2)), Some(Color::Black));
     assert_eq!(record.board.get(Point::new(2, 6)), Some(Color::Black));
+    assert_eq!(record.board.get(Point::new(6, 6)), Some(Color::Black));
 }
 
 #[test]
