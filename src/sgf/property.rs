@@ -1,3 +1,7 @@
+//! # Property - SGF 属性定义
+//!
+//! 定义 SGF FF4 标准中的所有属性类型。
+
 use std::fmt;
 
 /// SGF FF4 标准属性枚举（按功能分组）。

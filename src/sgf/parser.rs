@@ -1,3 +1,7 @@
+//! # Parser - SGF 解析器
+//!
+//! 提供 SGF 格式字符串的解析功能。
+
 use crate::sgf::property::Property;
 use crate::sgf::tree::{GameTree, TreeError};
 use std::collections::HashMap;

@@ -1,6 +1,25 @@
+//! # Go Game - SGF 编辑器
+//!
+//! 基于 [egui](https://github.com/emilk/egui) 的围棋棋谱编辑器。
+//!
+//! # 功能特性
+//! - **SGF 文件读写**：支持加载和保存围棋棋谱文件
+//! - **棋盘操作**：落子、吃子、劫规则自动处理
+//! - **编辑模式**：开启/关闭编辑，控制是否允许修改棋谱
+//! - **让子棋**：支持 2-9 子让子棋设置
+//! - **摆子模式**：自由放置棋子，不受规则限制
+//! - **标记系统**：圆、三角、方框、叉号、字母标签
+//! - **游戏树导航**：查看和管理变体分支
+//! - **评论系统**：为节点添加和编辑注释
+//!
+//! # 快捷键
+//! - `Ctrl+Z`：撤销
+//! - `Ctrl+Shift+Z`：重做
+//! - `←/→`：沿主变体前进/后退
+//! - `Home/End`：跳转到开始/结束
+
 use eframe::NativeOptions;
 use eframe::egui::{Context, FontData, FontDefinitions};
-use std::path::Path;
 
 mod gui;
 
@@ -48,36 +67,29 @@ fn setup_custom_fonts(ctx: &Context) {
         } else if cfg!(target_os = "macos") {
             vec![
                 "/System/Library/Fonts/PingFang.ttc",
-                "/System/Library/Fonts/STHeiti Light.ttc",
                 "/Library/Fonts/Arial Unicode.ttf",
             ]
         } else {
-            vec![
-                "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-                "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
-            ]
+            vec!["/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"]
         };
 
         for path in possible_paths {
-            if Path::new(path).exists() {
-                if let Ok(font_data) = std::fs::read(path) {
-                    fonts.font_data.insert(
-                        "cjk_font".to_owned(),
-                        FontData::from_static(Box::leak(font_data.into_boxed_slice())).into(),
-                    );
-                    fonts
-                        .families
-                        .entry(egui::FontFamily::Proportional)
-                        .or_default()
-                        .insert(0, "cjk_font".to_owned());
-                    fonts
-                        .families
-                        .entry(egui::FontFamily::Monospace)
-                        .or_default()
-                        .insert(0, "cjk_font".to_owned());
-                    break;
-                }
+            if let Ok(font_data) = std::fs::read(path) {
+                fonts.font_data.insert(
+                    "system_font".to_owned(),
+                    FontData::from_static(Box::leak(font_data.into_boxed_slice())).into(),
+                );
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Proportional)
+                    .or_default()
+                    .insert(0, "system_font".to_owned());
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Monospace)
+                    .or_default()
+                    .insert(0, "system_font".to_owned());
+                break;
             }
         }
     }

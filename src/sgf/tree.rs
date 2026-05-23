@@ -1,4 +1,12 @@
-use crate::{Move, model::{Color, Point}, sgf::property::Property};
+//! # Tree - 游戏树结构
+//!
+//! 实现 SGF 游戏树的树形数据结构。
+
+use crate::{
+    Move,
+    model::{Color, Point},
+    sgf::property::Property,
+};
 use std::collections::{HashMap, VecDeque};
 
 /// 游戏树节点结构

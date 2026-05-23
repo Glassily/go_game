@@ -1,3 +1,7 @@
+//! # Validator - SGF 验证器
+//!
+//! 验证游戏树的合法性和完整性。
+
 use crate::model::{Color as ModelColor, Point};
 use crate::sgf::property::Property;
 use crate::sgf::tree::GameTree;

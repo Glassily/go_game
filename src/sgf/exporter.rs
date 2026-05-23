@@ -1,3 +1,7 @@
+//! # Exporter - SGF 导出器
+//!
+//! 将游戏树导出为 SGF 格式字符串。
+
 use crate::sgf::property::Property;
 use crate::sgf::tree::GameTree;
 use std::fmt::Write;
