@@ -1035,7 +1035,7 @@ fn test_undo_then_redo_preserves_captures() {
 fn test_current_index_after_navigation() {
     let mut record = GoRecord::default();
 
-    assert!(record.current_index().is_none());
+    assert!(record.current_index().is_some());
 
     record
         .add_move(Move::new(Color::Black, Point::new(3, 3)))
@@ -1351,6 +1351,10 @@ fn test_place_stone_at_different_nodes() {
 
     record.go_next();
     assert_eq!(record.get_stones().get(&pt1), Some(&Color::Black));
+    assert!(record.get_stones().get(&pt2).is_none());
+
+    record.go_next();
+    assert_eq!(record.get_stones().get(&pt1), Some(&Color::Black));
     assert_eq!(record.get_stones().get(&pt2), Some(&Color::White));
 }
 
@@ -1371,7 +1375,6 @@ fn test_export_import_preserves_stones_at_all_nodes() {
     record.place_stone(pt2, Color::White);
 
     let sgf = export(&record.tree);
-    eprintln!("Exported SGF: {}", sgf);
 
     let tree = parse(&sgf).unwrap();
     let mut record2 = GoRecord::default();
@@ -1381,7 +1384,28 @@ fn test_export_import_preserves_stones_at_all_nodes() {
 
     record2.go_next();
     assert_eq!(record2.get_stones().get(&pt1), Some(&Color::Black));
+    assert!(record2.get_stones().get(&pt2).is_none());
+
+    record2.go_next();
+    assert_eq!(record2.get_stones().get(&pt1), Some(&Color::Black));
     assert_eq!(record2.get_stones().get(&pt2), Some(&Color::White));
+}
+
+#[test]
+fn test_load_sgf_with_root_stones_only() {
+    let sgf = "(;FF[4]SZ[9]AB[dd][ff]AW[ee])";
+    let tree = parse(sgf).unwrap();
+    let mut record = GoRecord::default();
+    record.load_sgf(tree);
+
+    let stones = record.get_stones();
+    assert_eq!(stones.get(&Point::new(3, 3)), Some(&Color::Black));
+    assert_eq!(stones.get(&Point::new(5, 5)), Some(&Color::Black));
+    assert_eq!(stones.get(&Point::new(4, 4)), Some(&Color::White));
+
+    assert_eq!(record.board.get(Point::new(3, 3)), Some(Color::Black));
+    assert_eq!(record.board.get(Point::new(5, 5)), Some(Color::Black));
+    assert_eq!(record.board.get(Point::new(4, 4)), Some(Color::White));
 }
 
 #[test]

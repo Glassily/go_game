@@ -2,9 +2,9 @@ use eframe::egui;
 use egui::{Color32, Layout, Sense, Stroke, Vec2};
 use std::collections::HashMap;
 
+use go_game::Board;
 use go_game::model::{Color, Move, Point};
 use go_game::record::{FileError, GoRecord, NodeInfo, StoneMark, default_komi};
-use go_game::{Board, IllegalMoveError};
 
 const BUTTON_HEIGHT: f32 = 32.0;
 const SPACING: f32 = 12.0;
@@ -660,10 +660,8 @@ impl GoGui {
                                         }
                                         let mv = Move::new(next_color, pt);
                                         if let Err(e) = self.record.add_move(mv) {
-                                            if !matches!(e, IllegalMoveError::Occupied) {
-                                                self.show_illegal_move_popup = true;
-                                                self.illegal_move_error = Some(format!("{:?}", e));
-                                            }
+                                            self.show_illegal_move_popup = true;
+                                            self.illegal_move_error = Some(format!("{:?}", e));
                                         }
                                     }
                                 }

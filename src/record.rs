@@ -960,17 +960,6 @@ impl GoRecord {
                 self.black_captures = 0;
                 self.white_captures = 0;
                 self.ko_point = None;
-
-                // 如果有让子但没有 AB，自动放置星位黑子
-                let has_ab = node.contains(Property::AB);
-                if self.handicap > 1 && !has_ab {
-                    let star_points = Self::get_handicap_points(self.handicap, size);
-                    for pt in star_points {
-                        if pt.is_valid(size) {
-                            self.board.set(pt, Color::Black);
-                        }
-                    }
-                }
             }
         }
 
@@ -1307,37 +1296,59 @@ impl GoRecord {
     /// 在指定位置放置棋子（摆子）
     ///
     /// 摆子不受围棋规则限制，可以自由放置棋子
+    ///
+    /// - 如果在根节点，直接在当前节点添加摆子
+    /// - 如果不在根节点，创建新的摆子节点，设置 PL 属性，再添加摆子
     pub fn place_stone(&mut self, pt: Point, color: Color) {
         self.push_snapshot();
         if let Some(idx) = self.current_idx {
-            if let Some(node) = self.tree.get_node_mut(idx) {
-                let sgf = pt.to_sgf();
-                let prop = if color == Color::Black {
-                    Property::AB
-                } else {
-                    Property::AW
-                };
-                if let Some(values) = node.data.get_mut(&prop) {
-                    if !values.contains(&sgf) {
-                        values.push(sgf.clone());
-                    }
-                } else {
-                    node.add_value(prop, sgf.clone());
-                }
-                let other_prop = if color == Color::Black {
-                    Property::AW
-                } else {
-                    Property::AB
-                };
-                if let Some(values) = node.data.get_mut(&other_prop) {
-                    values.retain(|v| v != &sgf);
-                }
-                if let Some(values) = node.data.get_mut(&Property::AE) {
-                    values.retain(|v| v != &sgf);
-                }
+            if self.is_root(idx) {
+                self.add_stone_to_node(idx, pt, color);
+            } else {
+                let mut map = std::collections::HashMap::new();
+                map.insert(
+                    Property::PL,
+                    vec![if color == Color::Black {
+                        "B".to_string()
+                    } else {
+                        "W".to_string()
+                    }],
+                );
+                let new_idx = self.tree.add_node(Some(idx), map).unwrap();
+                self.add_stone_to_node(new_idx, pt, color);
+                self.current_idx = Some(new_idx);
             }
         }
         self.rebuild_board_to(self.current_idx);
+    }
+
+    fn add_stone_to_node(&mut self, node_idx: usize, pt: Point, color: Color) {
+        if let Some(node) = self.tree.get_node_mut(node_idx) {
+            let sgf = pt.to_sgf();
+            let prop = if color == Color::Black {
+                Property::AB
+            } else {
+                Property::AW
+            };
+            if let Some(values) = node.data.get_mut(&prop) {
+                if !values.contains(&sgf) {
+                    values.push(sgf.clone());
+                }
+            } else {
+                node.add_value(prop, sgf.clone());
+            }
+            let other_prop = if color == Color::Black {
+                Property::AW
+            } else {
+                Property::AB
+            };
+            if let Some(values) = node.data.get_mut(&other_prop) {
+                values.retain(|v| v != &sgf);
+            }
+            if let Some(values) = node.data.get_mut(&Property::AE) {
+                values.retain(|v| v != &sgf);
+            }
+        }
     }
 
     /// 获取当前局面的棋子位置

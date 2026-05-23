@@ -158,7 +158,7 @@ impl SgfParser {
                 values.push(self.parse_prop_value()?);
                 self.skip_ws();
             }
-            props.insert(prop, values);
+            props.entry(prop).or_insert_with(Vec::new).extend(values);
         }
         Ok(props)
     }
