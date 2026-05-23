@@ -331,31 +331,13 @@ impl GoGui {
 
                 ui.separator();
 
-                let btn_color = Color32::from_rgb(200, 200, 200);
-                let order_btn = egui::Button::new("opposite")
-                    .min_size(Vec2::new(100.0, BUTTON_HEIGHT))
-                    .corner_radius(8.0);
-                if ui.add(order_btn.fill(btn_color)).clicked() {
+                if ui.selectable_label(false, "Toggle Color").clicked() {
                     self.move_order_offset = 1 - self.move_order_offset;
                 }
 
                 ui.separator();
 
-                let mark_btn = egui::Button::new(if self.marking_mode {
-                    "Exit Mark [ON]"
-                } else {
-                    "Mark"
-                })
-                .min_size(Vec2::new(100.0, BUTTON_HEIGHT))
-                .corner_radius(8.0);
-                if ui
-                    .add(mark_btn.fill(if self.marking_mode {
-                        Color32::from_rgb(220, 100, 100)
-                    } else {
-                        Color32::from_rgb(200, 200, 200)
-                    }))
-                    .clicked()
-                {
+                if ui.selectable_label(self.marking_mode, "Mark").clicked() {
                     self.marking_mode = !self.marking_mode;
                     if self.marking_mode {
                         self.show_mark_panel = true;
@@ -364,20 +346,10 @@ impl GoGui {
 
                 if self.marking_mode {
                     ui.separator();
-                    ui.label("Mark: ");
+                    ui.label("Mark:");
                     let is_letter_mark =
                         matches!(self.current_mark, go_game::record::StoneMark::Letter(_));
-                    let btn = egui::Button::new("A")
-                        .min_size(Vec2::new(32.0, BUTTON_HEIGHT))
-                        .corner_radius(4.0);
-                    if ui
-                        .add(btn.fill(if is_letter_mark {
-                            Color32::from_rgb(100, 180, 100)
-                        } else {
-                            Color32::from_gray(200)
-                        }))
-                        .clicked()
-                    {
+                    if ui.selectable_label(is_letter_mark, "A").clicked() {
                         self.current_mark = go_game::record::StoneMark::Letter(0);
                     }
 
@@ -390,22 +362,12 @@ impl GoGui {
                     .iter()
                     {
                         let is_selected = self.current_mark == *mark;
-                        let btn = egui::Button::new(*label)
-                            .min_size(Vec2::new(32.0, BUTTON_HEIGHT))
-                            .corner_radius(4.0);
-                        if ui
-                            .add(btn.fill(if is_selected {
-                                Color32::from_rgb(100, 180, 100)
-                            } else {
-                                Color32::from_gray(200)
-                            }))
-                            .clicked()
-                        {
+                        if ui.selectable_label(is_selected, *label).clicked() {
                             self.current_mark = *mark;
                         }
                     }
 
-                    if ui.button("Clear All").clicked() {
+                    if ui.button("Clear").clicked() {
                         self.record.clear_marks();
                     }
                 }

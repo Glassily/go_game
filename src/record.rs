@@ -104,9 +104,12 @@ impl GoRecord {
         root_data.insert(Property::RU, vec!["Japanese".to_string()]);
         root_data.insert(Property::KM, vec!["6.5".to_string()]);
 
+        let tree = GameTree::from(root_data);
+        let current_idx = tree.get_root();
+
         Self {
-            tree: GameTree::from(root_data),
-            current_idx: None,
+            tree,
+            current_idx,
             board: Board::new(size),
             black_captures: 0,
             white_captures: 0,
@@ -1160,21 +1163,22 @@ impl GoRecord {
             // LB: Label
             if let Some(lb_values) = node.get(&Property::LB) {
                 for coord in lb_values {
-                    if let Some(pt) = Point::from_sgf(coord, self.board.size) {
-                        let label = coord.split(':').nth(1).unwrap_or("");
-                        let letter_idx = if label.len() == 1 {
-                            let c = label.chars().next().unwrap();
-                            if c.is_ascii_uppercase() {
-                                c as usize - 'A' as usize
-                            } else if c.is_ascii_lowercase() {
-                                c as usize - 'a' as usize + 26
+                    if let Some((sgf_coord, label)) = coord.split_once(':') {
+                        if let Some(pt) = Point::from_sgf(sgf_coord, self.board.size) {
+                            let letter_idx = if label.len() == 1 {
+                                let c = label.chars().next().unwrap();
+                                if c.is_ascii_uppercase() {
+                                    c as usize - 'A' as usize
+                                } else if c.is_ascii_lowercase() {
+                                    c as usize - 'a' as usize + 26
+                                } else {
+                                    0
+                                }
                             } else {
                                 0
-                            }
-                        } else {
-                            0
-                        };
-                        marks.insert(pt, StoneMark::Letter(letter_idx));
+                            };
+                            marks.insert(pt, StoneMark::Letter(letter_idx));
+                        }
                     }
                 }
             }
