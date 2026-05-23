@@ -1224,6 +1224,166 @@ fn test_get_game_info_without_komi_uses_rules_chinese() {
     assert_eq!(info.komi, Some("7.5".to_string()));
 }
 
+// ========================================================================
+// 摆子功能测试
+// ========================================================================
+
+#[test]
+fn test_place_stone_black() {
+    let mut record = GoRecord::new(9);
+    let pt = Point::new(4, 4);
+
+    record.place_stone(pt, Color::Black);
+
+    let stones = record.get_stones();
+    assert_eq!(stones.get(&pt), Some(&Color::Black));
+}
+
+#[test]
+fn test_place_stone_white() {
+    let mut record = GoRecord::new(9);
+    let pt = Point::new(2, 3);
+
+    record.place_stone(pt, Color::White);
+
+    let stones = record.get_stones();
+    assert_eq!(stones.get(&pt), Some(&Color::White));
+}
+
+#[test]
+fn test_place_stone_overwrites_existing() {
+    let mut record = GoRecord::new(9);
+    let pt = Point::new(4, 4);
+
+    record.place_stone(pt, Color::Black);
+    record.place_stone(pt, Color::White);
+
+    let stones = record.get_stones();
+    assert_eq!(stones.get(&pt), Some(&Color::White));
+}
+
+#[test]
+fn test_place_multiple_stones() {
+    let mut record = GoRecord::new(9);
+    let pt1 = Point::new(3, 3);
+    let pt2 = Point::new(3, 4);
+    let pt3 = Point::new(4, 3);
+
+    record.place_stone(pt1, Color::Black);
+    record.place_stone(pt2, Color::White);
+    record.place_stone(pt3, Color::Black);
+
+    let stones = record.get_stones();
+    assert_eq!(stones.len(), 3);
+    assert_eq!(stones.get(&pt1), Some(&Color::Black));
+    assert_eq!(stones.get(&pt2), Some(&Color::White));
+    assert_eq!(stones.get(&pt3), Some(&Color::Black));
+}
+
+#[test]
+fn test_clear_stones() {
+    let mut record = GoRecord::new(9);
+    let pt1 = Point::new(3, 3);
+    let pt2 = Point::new(4, 4);
+
+    record.place_stone(pt1, Color::Black);
+    record.place_stone(pt2, Color::White);
+
+    let stones = record.get_stones();
+    assert_eq!(stones.len(), 2);
+
+    record.clear_stones();
+
+    let stones = record.get_stones();
+    assert!(stones.is_empty());
+}
+
+#[test]
+fn test_place_stone_preserves_marks() {
+    let mut record = GoRecord::new(9);
+    let stone_pt = Point::new(4, 4);
+    let mark_pt = Point::new(3, 3);
+
+    record.place_stone(stone_pt, Color::Black);
+    record.set_mark(mark_pt, go_game::record::StoneMark::Circle);
+
+    record.clear_stones();
+
+    let stones = record.get_stones();
+    assert!(stones.is_empty());
+
+    let marks = record.get_marks();
+    assert!(marks.contains_key(&mark_pt));
+}
+
+#[test]
+fn test_place_stone_undo_redo() {
+    let mut record = GoRecord::new(9);
+    let pt = Point::new(4, 4);
+
+    record.place_stone(pt, Color::Black);
+    assert_eq!(record.get_stones().get(&pt), Some(&Color::Black));
+
+    record.undo();
+    assert!(record.get_stones().is_empty());
+
+    record.redo();
+    assert_eq!(record.get_stones().get(&pt), Some(&Color::Black));
+}
+
+#[test]
+fn test_place_stone_at_different_nodes() {
+    let mut record = GoRecord::new(9);
+
+    let pt1 = Point::new(3, 3);
+    record.place_stone(pt1, Color::Black);
+
+    record
+        .add_move(Move::new(Color::White, Point::new(4, 4)))
+        .unwrap();
+
+    let pt2 = Point::new(5, 5);
+    record.place_stone(pt2, Color::White);
+
+    record.go_first();
+    assert_eq!(record.get_stones().get(&pt1), Some(&Color::Black));
+    assert!(record.get_stones().get(&pt2).is_none());
+
+    record.go_next();
+    assert_eq!(record.get_stones().get(&pt1), Some(&Color::Black));
+    assert_eq!(record.get_stones().get(&pt2), Some(&Color::White));
+}
+
+#[test]
+fn test_export_import_preserves_stones_at_all_nodes() {
+    use go_game::export;
+
+    let mut record = GoRecord::new(9);
+
+    let pt1 = Point::new(3, 3);
+    record.place_stone(pt1, Color::Black);
+
+    record
+        .add_move(Move::new(Color::White, Point::new(4, 4)))
+        .unwrap();
+
+    let pt2 = Point::new(5, 5);
+    record.place_stone(pt2, Color::White);
+
+    let sgf = export(&record.tree);
+    eprintln!("Exported SGF: {}", sgf);
+
+    let tree = parse(&sgf).unwrap();
+    let mut record2 = GoRecord::default();
+    record2.load_sgf(tree);
+
+    assert_eq!(record2.get_stones().get(&pt1), Some(&Color::Black));
+
+    record2.go_next();
+    assert_eq!(record2.get_stones().get(&pt1), Some(&Color::Black));
+    assert_eq!(record2.get_stones().get(&pt2), Some(&Color::White));
+}
+
 #[test]
 fn test_get_game_info_without_komi_uses_rules_aga() {
     let sgf = "(;FF[4]SZ[19]RU[AGA];B[pd])";

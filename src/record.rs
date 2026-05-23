@@ -1299,6 +1299,105 @@ impl GoRecord {
             }
         }
     }
+
+    // ========================================================================
+    // 摆子管理
+    // ========================================================================
+
+    /// 在指定位置放置棋子（摆子）
+    ///
+    /// 摆子不受围棋规则限制，可以自由放置棋子
+    pub fn place_stone(&mut self, pt: Point, color: Color) {
+        self.push_snapshot();
+        if let Some(idx) = self.current_idx {
+            if let Some(node) = self.tree.get_node_mut(idx) {
+                let sgf = pt.to_sgf();
+                let prop = if color == Color::Black {
+                    Property::AB
+                } else {
+                    Property::AW
+                };
+                if let Some(values) = node.data.get_mut(&prop) {
+                    if !values.contains(&sgf) {
+                        values.push(sgf.clone());
+                    }
+                } else {
+                    node.add_value(prop, sgf.clone());
+                }
+                let other_prop = if color == Color::Black {
+                    Property::AW
+                } else {
+                    Property::AB
+                };
+                if let Some(values) = node.data.get_mut(&other_prop) {
+                    values.retain(|v| v != &sgf);
+                }
+                if let Some(values) = node.data.get_mut(&Property::AE) {
+                    values.retain(|v| v != &sgf);
+                }
+            }
+        }
+        self.rebuild_board_to(self.current_idx);
+    }
+
+    /// 获取当前局面的棋子位置
+    ///
+    /// 从根节点到当前节点，累积所有 AB/AW/AE 属性
+    pub fn get_stones(&self) -> HashMap<Point, Color> {
+        let mut stones = HashMap::new();
+        let idx = match self.current_idx {
+            Some(i) => i,
+            None => return stones,
+        };
+
+        let mut path = Vec::new();
+        let mut cur = Some(idx);
+        while let Some(i) = cur {
+            path.push(i);
+            cur = self.tree.get_parent(i);
+        }
+        path.reverse();
+
+        for &i in &path {
+            if let Some(node) = self.tree.get_node(i) {
+                if let Some(ab_values) = node.get(&Property::AB) {
+                    for coord in ab_values {
+                        if let Some(pt) = Point::from_sgf(coord, self.board.size) {
+                            stones.insert(pt, Color::Black);
+                        }
+                    }
+                }
+                if let Some(aw_values) = node.get(&Property::AW) {
+                    for coord in aw_values {
+                        if let Some(pt) = Point::from_sgf(coord, self.board.size) {
+                            stones.insert(pt, Color::White);
+                        }
+                    }
+                }
+                if let Some(ae_values) = node.get(&Property::AE) {
+                    for coord in ae_values {
+                        if let Some(pt) = Point::from_sgf(coord, self.board.size) {
+                            stones.remove(&pt);
+                        }
+                    }
+                }
+            }
+        }
+        stones
+    }
+
+    /// 清除所有摆子
+    pub fn clear_stones(&mut self) {
+        self.push_snapshot();
+        if let Some(idx) = self.current_idx {
+            if let Some(node) = self.tree.get_node_mut(idx) {
+                node.data.remove(&Property::AB);
+                node.data.remove(&Property::AW);
+                node.data.remove(&Property::AE);
+            }
+        }
+        self.rebuild_board_to(self.current_idx);
+    }
 }
 
 // ============================================================================

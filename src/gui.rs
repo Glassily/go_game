@@ -147,6 +147,10 @@ pub struct GoGui {
     show_mark_panel: bool,
     /// 落子次序偏移（0=正常，1=白先行）
     move_order_offset: i8,
+    /// 是否处于摆子模式
+    placing_mode: bool,
+    /// 摆子的颜色
+    placing_color: Color,
 }
 
 impl GoGui {
@@ -206,6 +210,8 @@ impl GoGui {
             current_mark: StoneMark::Circle,
             show_mark_panel: false,
             move_order_offset: 0,
+            placing_mode: false,
+            placing_color: Color::Black,
         }
     }
 
@@ -303,22 +309,23 @@ impl GoGui {
 
             // 导航按钮行
             ui.horizontal(|ui| {
-                if ui.button("|<").clicked() && !self.marking_mode {
+                let in_special_mode = self.marking_mode || self.placing_mode;
+                if ui.button("|<").clicked() && !in_special_mode {
                     self.record.go_first();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
-                if ui.button("<").clicked() && !self.marking_mode {
+                if ui.button("<").clicked() && !in_special_mode {
                     self.record.go_prev();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
-                if ui.button(">").clicked() && !self.marking_mode {
+                if ui.button(">").clicked() && !in_special_mode {
                     self.record.go_next();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
-                if ui.button(">|").clicked() && !self.marking_mode {
+                if ui.button(">|").clicked() && !in_special_mode {
                     self.record.go_last();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
@@ -333,6 +340,36 @@ impl GoGui {
 
                 if ui.selectable_label(false, "Toggle Color").clicked() {
                     self.move_order_offset = 1 - self.move_order_offset;
+                }
+
+                ui.separator();
+
+                if ui.selectable_label(self.placing_mode, "Place").clicked() {
+                    self.placing_mode = !self.placing_mode;
+                    if self.placing_mode {
+                        self.placing_color = self.record.next_to_move();
+                        if self.move_order_offset == 1 {
+                            self.placing_color = self.placing_color.opposite();
+                        }
+                    }
+                }
+
+                if self.placing_mode {
+                    ui.separator();
+                    let color_text = if self.placing_color == Color::Black {
+                        "Black"
+                    } else {
+                        "White"
+                    };
+                    if ui
+                        .selectable_label(
+                            self.placing_color == Color::Black,
+                            format!("{} ■", color_text),
+                        )
+                        .clicked()
+                    {
+                        self.placing_color = self.placing_color.opposite();
+                    }
                 }
 
                 ui.separator();
@@ -394,6 +431,8 @@ impl GoGui {
                         Ok(()) => {
                             self.sync_comment_edit();
                             self.current_file_path = Some(path);
+                            self.marking_mode = false;
+                            self.placing_mode = false;
                             // 加载游戏信息
                             let info = self.record.get_game_info();
                             self.info_game_name = info.game_name.unwrap_or_default();
@@ -598,7 +637,10 @@ impl GoGui {
                                 if let Some(pt) =
                                     screen_pos_to_point(board_rect, pos, self.record.board_size())
                                 {
-                                    if self.marking_mode {
+                                    if self.placing_mode {
+                                        // 摆子模式：自由放置棋子
+                                        self.record.place_stone(pt, self.placing_color);
+                                    } else if self.marking_mode {
                                         // 标记模式：切换标记
                                         let marks = self.record.get_marks();
                                         if let Some(existing) = marks.get(&pt) {
@@ -905,7 +947,9 @@ impl GoGui {
                         if let Some(pt) =
                             screen_pos_to_point(board_rect, pos, self.record.board_size())
                         {
-                            if self.marking_mode {
+                            if self.placing_mode {
+                                self.record.place_stone(pt, self.placing_color);
+                            } else if self.marking_mode {
                                 let marks = self.record.get_marks();
                                 if let Some(existing) = marks.get(&pt) {
                                     if *existing == self.current_mark {
@@ -1539,6 +1583,7 @@ impl GoGui {
                             }
                             self.record = record;
                             self.marking_mode = false;
+                            self.placing_mode = false;
                             self.record
                                 .set_root_property(go_game::Property::GM, vec!["1".to_string()]);
                             self.record
