@@ -104,7 +104,7 @@ fn test_ko_rule_detection() {
 
     let mv = Move::new(Color::Black, Point::new(1, 2));
     let res = b.apply_move(&mv, None, false).unwrap();
-    let (cap, ko) = res;
+    let (cap, _ko) = res;
 
     assert_eq!(cap.len(), 1, "Should capture 1 stone");
     assert_eq!(cap[0], Point::new(1, 1));

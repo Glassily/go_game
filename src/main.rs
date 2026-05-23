@@ -18,6 +18,7 @@
 //! - `←/→`：沿主变体前进/后退
 //! - `Home/End`：跳转到开始/结束
 
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::NativeOptions;
 use eframe::egui::{Context, FontData, FontDefinitions};
 
