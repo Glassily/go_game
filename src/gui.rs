@@ -637,7 +637,19 @@ impl GoGui {
                                 if let Some(pt) =
                                     screen_pos_to_point(board_rect, pos, self.record.board_size())
                                 {
-                                    if self.placing_mode {
+                                    if self.marking_mode {
+                                        // 标记模式：切换标记（优先级最高）
+                                        let marks = self.record.get_marks();
+                                        if let Some(existing) = marks.get(&pt) {
+                                            if *existing == self.current_mark {
+                                                self.record.remove_mark(pt);
+                                            } else {
+                                                self.record.set_mark(pt, self.current_mark);
+                                            }
+                                        } else {
+                                            self.record.set_mark(pt, self.current_mark);
+                                        }
+                                    } else if self.placing_mode {
                                         // 摆子模式：自由放置或移除棋子
                                         let stones = self.record.get_stones();
                                         if let Some(existing_color) = stones.get(&pt) {
@@ -648,18 +660,6 @@ impl GoGui {
                                             }
                                         } else {
                                             self.record.place_stone(pt, self.placing_color);
-                                        }
-                                    } else if self.marking_mode {
-                                        // 标记模式：切换标记
-                                        let marks = self.record.get_marks();
-                                        if let Some(existing) = marks.get(&pt) {
-                                            if *existing == self.current_mark {
-                                                self.record.remove_mark(pt);
-                                            } else {
-                                                self.record.set_mark(pt, self.current_mark);
-                                            }
-                                        } else {
-                                            self.record.set_mark(pt, self.current_mark);
                                         }
                                     } else if self.edit_mode {
                                         // 普通模式：落子
