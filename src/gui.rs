@@ -252,7 +252,7 @@ impl eframe::App for GoGui {
                 self.sync_comment_edit();
             }
             // Ctrl+Z 撤销，Ctrl+Shift+Z 重做
-            if input.modifiers.ctrl && input.key_pressed(egui::Key::Z) {
+            if input.modifiers.ctrl && input.key_pressed(egui::Key::Z) && self.edit_mode {
                 if input.modifiers.shift {
                     self.record.redo();
                 } else {
@@ -404,7 +404,7 @@ impl GoGui {
                         }
                     }
 
-                    if ui.button("Clear").clicked() {
+                    if ui.button("Clear").clicked() && self.edit_mode {
                         self.record.clear_marks();
                     }
                 }
@@ -521,11 +521,11 @@ impl GoGui {
     /// 编辑菜单：撤销、重做、切换编辑模式
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Edit", |ui| {
-            if ui.button("Undo (Ctrl+Z)").clicked() {
+            if ui.button("Undo (Ctrl+Z)").clicked() && self.edit_mode {
                 self.record.undo();
                 ui.close();
             }
-            if ui.button("Redo (Ctrl+Shift+Z)").clicked() {
+            if ui.button("Redo (Ctrl+Shift+Z)").clicked() && self.edit_mode {
                 self.record.redo();
                 ui.close();
             }
@@ -637,6 +637,10 @@ impl GoGui {
                                 if let Some(pt) =
                                     screen_pos_to_point(board_rect, pos, self.record.board_size())
                                 {
+                                    if !self.edit_mode {
+                                        return;
+                                    }
+
                                     if self.marking_mode {
                                         // 标记模式：切换标记（优先级最高）
                                         let marks = self.record.get_marks();
@@ -661,7 +665,7 @@ impl GoGui {
                                         } else {
                                             self.record.place_stone(pt, self.placing_color);
                                         }
-                                    } else if self.edit_mode {
+                                    } else {
                                         // 普通模式：落子
                                         let mut next_color = self.record.next_to_move();
                                         if self.move_order_offset == 1 {
@@ -710,7 +714,7 @@ impl GoGui {
                                 egui::TextEdit::multiline(&mut self.comment_edit).desired_rows(4),
                             );
                             ui.horizontal(|ui| {
-                                if ui.button("Save").clicked() {
+                                if ui.button("Save").clicked() && self.edit_mode {
                                     if let Some(i) = self.record.current_index() {
                                         self.record.set_comment(i, self.comment_edit.clone());
                                     }
@@ -954,6 +958,10 @@ impl GoGui {
                         if let Some(pt) =
                             screen_pos_to_point(board_rect, pos, self.record.board_size())
                         {
+                            if !self.edit_mode {
+                                return;
+                            }
+
                             if self.placing_mode {
                                 // 摆子模式：自由放置或移除棋子
                                 let stones = self.record.get_stones();
@@ -977,7 +985,7 @@ impl GoGui {
                                 } else {
                                     self.record.set_mark(pt, self.current_mark);
                                 }
-                            } else if self.edit_mode {
+                            } else {
                                 let mut next_color = self.record.next_to_move();
                                 if self.move_order_offset == 1 {
                                     next_color = next_color.opposite();
