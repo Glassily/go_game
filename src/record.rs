@@ -1296,30 +1296,67 @@ impl GoRecord {
     /// 在指定位置放置棋子（摆子）
     ///
     /// 摆子不受围棋规则限制，可以自由放置棋子
-    ///
-    /// - 如果在根节点，直接在当前节点添加摆子
-    /// - 如果不在根节点，创建新的摆子节点，设置 PL 属性，再添加摆子
+    /// 如果当前节点是 setup 节点，追加到该节点
+    /// 否则创建新的摆子节点
     pub fn place_stone(&mut self, pt: Point, color: Color) {
         self.push_snapshot();
         if let Some(idx) = self.current_idx {
             if self.is_root(idx) {
                 self.add_stone_to_node(idx, pt, color);
+            } else if self.is_setup_node_idx(idx) {
+                self.add_stone_to_node(idx, pt, color);
             } else {
-                let mut map = std::collections::HashMap::new();
-                map.insert(
-                    Property::PL,
-                    vec![if color == Color::Black {
-                        "B".to_string()
-                    } else {
-                        "W".to_string()
-                    }],
-                );
-                let new_idx = self.tree.add_node(Some(idx), map).unwrap();
+                let new_idx = self.find_or_create_setup_node(idx, color);
                 self.add_stone_to_node(new_idx, pt, color);
                 self.current_idx = Some(new_idx);
             }
         }
         self.rebuild_board_to(self.current_idx);
+    }
+
+    fn is_setup_node_idx(&self, idx: usize) -> bool {
+        if let Some(node) = self.tree.get_node(idx) {
+            if node.contains(Property::B) || node.contains(Property::W) {
+                return false;
+            }
+            node.contains(Property::AB)
+                || node.contains(Property::AW)
+                || node.contains(Property::AE)
+                || node.contains(Property::PL)
+        } else {
+            false
+        }
+    }
+
+    fn find_or_create_setup_node(&mut self, parent_idx: usize, color: Color) -> usize {
+        if let Some(child_idx) = self.tree.get_children(parent_idx).first().copied() {
+            if let Some(node) = self.tree.get_node(child_idx) {
+                if Self::is_setup_node(node) {
+                    return child_idx;
+                }
+            }
+        }
+
+        let mut map = std::collections::HashMap::new();
+        map.insert(
+            Property::PL,
+            vec![if color == Color::Black {
+                "B".to_string()
+            } else {
+                "W".to_string()
+            }],
+        );
+        self.tree.add_node(Some(parent_idx), map).unwrap()
+    }
+
+    fn is_setup_node(node: &Node) -> bool {
+        if node.contains(Property::B) || node.contains(Property::W) {
+            return false;
+        }
+        node.contains(Property::AB)
+            || node.contains(Property::AW)
+            || node.contains(Property::AE)
+            || node.contains(Property::PL)
     }
 
     fn add_stone_to_node(&mut self, node_idx: usize, pt: Point, color: Color) {
@@ -1395,6 +1432,36 @@ impl GoRecord {
             }
         }
         stones
+    }
+
+    /// 移除指定位置的摆子（使用 AE 属性）
+    pub fn remove_stone(&mut self, pt: Point) {
+        self.push_snapshot();
+        if let Some(idx) = self.current_idx {
+            if self.is_root(idx) {
+                if let Some(node) = self.tree.get_node_mut(idx) {
+                    let sgf = pt.to_sgf();
+                    if let Some(values) = node.data.get_mut(&Property::AB) {
+                        values.retain(|v| v != &sgf);
+                    }
+                    if let Some(values) = node.data.get_mut(&Property::AW) {
+                        values.retain(|v| v != &sgf);
+                    }
+                    node.add_value(Property::AE, sgf);
+                }
+            } else if self.is_setup_node_idx(idx) {
+                if let Some(node) = self.tree.get_node_mut(idx) {
+                    node.add_value(Property::AE, pt.to_sgf());
+                }
+            } else {
+                let new_idx = self.find_or_create_setup_node(idx, Color::White);
+                if let Some(node) = self.tree.get_node_mut(new_idx) {
+                    node.add_value(Property::AE, pt.to_sgf());
+                }
+                self.current_idx = Some(new_idx);
+            }
+        }
+        self.rebuild_board_to(self.current_idx);
     }
 
     /// 清除所有摆子

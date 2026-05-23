@@ -638,8 +638,17 @@ impl GoGui {
                                     screen_pos_to_point(board_rect, pos, self.record.board_size())
                                 {
                                     if self.placing_mode {
-                                        // 摆子模式：自由放置棋子
-                                        self.record.place_stone(pt, self.placing_color);
+                                        // 摆子模式：自由放置或移除棋子
+                                        let stones = self.record.get_stones();
+                                        if let Some(existing_color) = stones.get(&pt) {
+                                            if *existing_color == self.placing_color {
+                                                self.record.remove_stone(pt);
+                                            } else {
+                                                self.record.place_stone(pt, self.placing_color);
+                                            }
+                                        } else {
+                                            self.record.place_stone(pt, self.placing_color);
+                                        }
                                     } else if self.marking_mode {
                                         // 标记模式：切换标记
                                         let marks = self.record.get_marks();
@@ -946,7 +955,17 @@ impl GoGui {
                             screen_pos_to_point(board_rect, pos, self.record.board_size())
                         {
                             if self.placing_mode {
-                                self.record.place_stone(pt, self.placing_color);
+                                // 摆子模式：自由放置或移除棋子
+                                let stones = self.record.get_stones();
+                                if let Some(existing_color) = stones.get(&pt) {
+                                    if *existing_color == self.placing_color {
+                                        self.record.remove_stone(pt);
+                                    } else {
+                                        self.record.place_stone(pt, self.placing_color);
+                                    }
+                                } else {
+                                    self.record.place_stone(pt, self.placing_color);
+                                }
                             } else if self.marking_mode {
                                 let marks = self.record.get_marks();
                                 if let Some(existing) = marks.get(&pt) {
@@ -1919,7 +1938,7 @@ fn draw_board(
 /// - `Some(Point)`: 棋盘上的有效落点
 /// - `None`: 超出棋盘区域
 fn screen_pos_to_point(rect: egui::Rect, pos: egui::Pos2, size: u8) -> Option<Point> {
-    let pad = (rect.width() * 0.03).clamp(2.0, 20.0);
+    let pad = (rect.width() * 0.05).clamp(5.0, 40.0);
     let inner_rect = rect.shrink(2.0);
     let drawing_rect = egui::Rect::from_min_max(
         inner_rect.min + egui::vec2(pad, pad),
