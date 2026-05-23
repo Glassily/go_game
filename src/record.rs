@@ -73,8 +73,8 @@ pub struct GoRecord {
     future: Vec<(GameTree, Option<usize>)>,
     /// 当前劫点位置（用于防止即时劫）
     ko_point: Option<Point>,
-    /// 让子数（0=分先，2+=让子棋）
-    handicap: u8,
+    /// 当前下一步该谁走
+    next_to_move: Color,
 }
 
 impl Default for GoRecord {
@@ -116,7 +116,7 @@ impl GoRecord {
             history: Vec::new(),
             future: Vec::new(),
             ko_point: None,
-            handicap: 0,
+            next_to_move: Color::Black,
         }
     }
 
@@ -142,7 +142,6 @@ impl GoRecord {
     /// - handicap <= 1：分先棋，黑先行
     /// - handicap >= 2：让子棋，白先行，在星位放置黑子
     fn set_handicap(&mut self, handicap: u8) {
-        self.handicap = handicap;
         let size = self.board.size;
 
         if handicap > 1 {
@@ -159,9 +158,7 @@ impl GoRecord {
             self.set_root_property(Property::AB, ab_values);
             self.set_root_property(Property::KM, vec!["0.5".to_string()]);
         } else {
-            // 分先棋：清空棋盘，移除让子属性
             self.board = Board::new(size);
-            self.handicap = 0;
             if let Some(root) = self.tree.get_root() {
                 if let Some(node) = self.tree.get_node_mut(root) {
                     node.data.remove(&Property::HA);
@@ -174,6 +171,7 @@ impl GoRecord {
         if self.current_idx.is_some() {
             self.rebuild_board_to(self.current_idx);
         }
+        self.next_to_move = self.calculate_next_to_move();
     }
 
     /// 根据让子数设置棋盘初始局面
@@ -232,7 +230,12 @@ impl GoRecord {
 
     /// 获取让子数
     pub fn get_handicap(&self) -> u8 {
-        self.handicap
+        self.tree
+            .get_root()
+            .and_then(|idx| self.tree.get_node(idx))
+            .and_then(|n| n.get_first(Property::HA))
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0)
     }
 
     // ========================================================================
@@ -414,6 +417,7 @@ impl GoRecord {
                 );
             }
         }
+        self.next_to_move = self.calculate_next_to_move();
     }
 
     // ========================================================================
@@ -475,7 +479,7 @@ impl GoRecord {
     /// - `IllegalMoveError`：着法不合法（如自杀、打劫）
     pub fn add_move(&mut self, mv: Move) -> Result<(), IllegalMoveError> {
         // 让子棋的特殊检查：第一步必须是白棋
-        if self.handicap > 1 {
+        if self.get_handicap() > 1 {
             let move_count = self.count_moves_in_path();
             if move_count == 0 && mv.color != Color::White {
                 return Err(IllegalMoveError::InvalidMove);
@@ -523,6 +527,7 @@ impl GoRecord {
         let parent = self.current_idx.or(self.tree.get_root());
         let idx = self.tree.add_node(parent, map).unwrap();
         self.current_idx = Some(idx);
+        self.next_to_move = self.calculate_next_to_move();
 
         Ok(())
     }
@@ -544,13 +549,18 @@ impl GoRecord {
         count
     }
 
-    /// 获取下一步该谁走
+    /// 获取下一步该谁走（从缓存字段返回）
+    pub fn next_to_move(&self) -> Color {
+        self.next_to_move
+    }
+
+    /// 计算下一步该谁走
     ///
     /// 考虑以下因素：
     /// - PL 属性：明确指定下一步该谁走
     /// - Handicap：让子棋白先行
     /// - 着法计数：交替下棋
-    pub fn next_to_move(&self) -> Color {
+    fn calculate_next_to_move(&self) -> Color {
         let mut move_count = 0usize;
         let mut last_pl: Option<Color> = None;
 
@@ -608,7 +618,7 @@ impl GoRecord {
         }
 
         // 根据 handicap 和着法计数确定
-        if self.handicap > 1 {
+        if self.get_handicap() > 1 {
             // 让子棋：第一步白棋，之后交替
             if move_count == 0 {
                 Color::White
@@ -923,6 +933,23 @@ impl GoRecord {
                 set_info_field(node, Property::US, &info.user);
             }
         }
+
+        let handicap = info
+            .handicap
+            .as_ref()
+            .and_then(|s| s.parse::<u8>().ok())
+            .unwrap_or(0);
+        if handicap > 1 {
+            self.board = Self::setup_board(self.board.size, handicap);
+        } else {
+            self.board = Board::new(self.board.size);
+            if let Some(root) = self.tree.get_root() {
+                if let Some(node) = self.tree.get_node_mut(root) {
+                    node.data.remove(&Property::AB);
+                }
+            }
+        }
+        self.rebuild_board_to(self.current_idx);
     }
 
     // ========================================================================
@@ -951,12 +978,6 @@ impl GoRecord {
                     .unwrap_or(19);
                 self.board = Board::new(size);
 
-                // 解析让子数
-                self.handicap = node
-                    .get_first(Property::HA)
-                    .and_then(|s| s.parse::<u8>().ok())
-                    .unwrap_or(0);
-
                 self.black_captures = 0;
                 self.white_captures = 0;
                 self.ko_point = None;
@@ -965,6 +986,7 @@ impl GoRecord {
 
         // 通过重建棋盘应用所有节点
         self.rebuild_board_to(self.current_idx);
+        self.next_to_move = self.calculate_next_to_move();
     }
 
     /// 从文件加载 SGF
