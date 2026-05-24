@@ -349,15 +349,8 @@ impl GoGui {
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
-                ui.label(format!(
-                    "Move: {}/{}",
-                    self.record.current_move_number(),
-                    self.record.total_moves()
-                ));
 
-                ui.separator();
-
-                if ui.selectable_label(false, "Toggle Color").clicked() {
+                if ui.selectable_label(false, "Swap").clicked() {
                     self.move_order_offset = 1 - self.move_order_offset;
                 }
 
