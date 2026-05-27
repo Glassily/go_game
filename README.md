@@ -152,3 +152,8 @@ use go_game::{parse, export, validate};
 ## License
 
 MIT
+
+## 更多文档
+
+- 使用说明: [USAGE.md](USAGE.md)
+- 贡献指南: [CONTRIBUTING.md](CONTRIBUTING.md)
