@@ -25,7 +25,8 @@ use eframe::egui::{Context, FontData, FontDefinitions};
 mod gui;
 
 fn main() {
-    let options = NativeOptions::default();
+    let mut options = NativeOptions::default();
+    options.viewport = egui::viewport::ViewportBuilder::default().with_inner_size(egui::Vec2::new(1200.0, 800.0));
     let _ = eframe::run_native(
         "Go Game - SGF Editor",
         options,

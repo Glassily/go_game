@@ -1,5 +1,5 @@
 use eframe::egui;
-use egui::{Color32, Stroke, Vec2};
+use egui::{Color32, Stroke};
 use std::collections::HashMap;
 
 use go_game::Board;
@@ -107,7 +107,10 @@ pub(crate) fn draw_board(
     // 绘制所有棋子
     for y in 0..size {
         for x in 0..size {
-            let pt = Point { x: x as u8, y: y as u8 };
+            let pt = Point {
+                x: x as u8,
+                y: y as u8,
+            };
             if let Some(col) = board.get(pt) {
                 let cx = drawing_rect.left() + x as f32 * cell;
                 let cy = drawing_rect.top() + y as f32 * cell;

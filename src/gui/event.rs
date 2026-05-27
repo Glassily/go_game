@@ -2,7 +2,6 @@ use egui::InputState;
 use egui::Key;
 
 use super::GoGui;
-use go_game::model::Move;
 
 pub(super) fn handle_input(gui: &mut GoGui, input: &InputState) {
     // 键盘快捷键处理

@@ -5,20 +5,14 @@
 //! 主要将辅助绘制函数拆分到子模块，保持界面行为不变。
 
 use eframe::egui;
-use egui::{Color32, Layout, Sense, Stroke, Vec2};
-use std::collections::HashMap;
 
-use go_game::GoError;
-use go_game::model::{Color, Move, Point};
-use go_game::record::{GoRecord, NodeInfo, StoneMark, default_komi};
+use go_game::model::{Color, Point};
+use go_game::record::{GoRecord, StoneMark, default_komi};
 
 mod board;
 mod event;
 mod helpers;
 mod panels;
-
-use board::{draw_board, screen_pos_to_point};
-use helpers::{dialog_separator, dialog_window, section_label, styled_button};
 
 const BUTTON_HEIGHT: f32 = 32.0;
 const SPACING: f32 = 12.0;
@@ -54,12 +48,16 @@ pub struct GoGui {
     context_pos: egui::Pos2,
     /// 是否显示右键菜单窗口
     show_context_window: bool,
+    /// 右键上下文窗口序列号（用于生成不持久化的窗口 ID）
+    context_window_seq: u64,
     /// 树面板右键菜单选中的节点索引
     tree_context_node: Option<usize>,
     /// 树面板右键菜单位置
     tree_context_pos: egui::Pos2,
     /// 是否显示树面板右键菜单
     show_tree_context_menu: bool,
+    /// 树上下文窗口序列号（用于生成不持久化的窗口 ID）
+    tree_window_seq: u64,
     /// 删除确认对话框选中的节点索引
     confirm_delete_node: Option<usize>,
     /// 是否显示删除确认对话框
@@ -163,9 +161,11 @@ impl GoGui {
             context_point: None,
             context_pos: egui::pos2(0.0, 0.0),
             show_context_window: false,
+            context_window_seq: 0,
             tree_context_node: None,
             tree_context_pos: egui::pos2(0.0, 0.0),
             show_tree_context_menu: false,
+            tree_window_seq: 0,
             confirm_delete_node: None,
             show_delete_confirm: false,
             info_game_name: String::new(),
@@ -261,26 +261,6 @@ impl GoGui {
     /// 顶部面板：包含菜单栏和导航按钮
     fn top_panel(&mut self, ui: &mut egui::Ui) {
         panels::top_panel(self, ui);
-    }
-
-    /// 文件菜单：新建、打开、保存、退出
-    fn file_menu(&mut self, ui: &mut egui::Ui) {
-        panels::file_menu(self, ui);
-    }
-
-    /// 编辑菜单：撤销、重做、切换编辑模式
-    fn edit_menu(&mut self, ui: &mut egui::Ui) {
-        panels::edit_menu(self, ui);
-    }
-
-    /// 视图菜单：主题、游戏树、坐标、评论面板、下一步提示、手数显示
-    fn view_menu(&mut self, ui: &mut egui::Ui) {
-        panels::view_menu(self, ui);
-    }
-
-    /// 帮助菜单
-    fn help_menu(&mut self, ui: &mut egui::Ui) {
-        panels::help_menu(self, ui);
     }
 
     /// 中央面板：包含棋盘和可选的游戏树

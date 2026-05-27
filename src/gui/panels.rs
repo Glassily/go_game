@@ -2,9 +2,9 @@ use eframe::egui;
 use egui::{Color32, Layout, Sense, Stroke, Vec2};
 use std::collections::HashMap;
 
-use super::board::{draw_board};
+use super::board::draw_board;
 use super::helpers::{dialog_window, dialog_separator, section_label, styled_button};
-use go_game::model::{Color, Point};
+use go_game::model::Color;
 use go_game::record::NodeInfo;
 
 pub(super) fn top_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
@@ -334,6 +334,7 @@ pub(super) fn central_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                             gui.context_node = gui.record.find_move_at_point(pt);
                             gui.context_point = Some(pt);
                             gui.context_pos = pos;
+                            gui.context_window_seq = gui.context_window_seq.wrapping_add(1);
                             gui.show_context_window = true;
                         }
                     }
@@ -420,7 +421,7 @@ pub(super) fn central_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                         if gui.record.current_index() == Some(*idx) { painter.rect_filled(node_rect.expand(4.0), 4.0, Color32::from_rgb(200, 230, 255)); }
                         match info.kind { 1 => { painter.circle_filled(center, dot_size * 0.45, Color32::BLACK); } 2 => { painter.circle_filled(center, dot_size * 0.45, Color32::WHITE); painter.circle_stroke(center, dot_size * 0.45, Stroke::new(1.0, Color32::BLACK)); } _ => { painter.circle_filled(center, dot_size * 0.25, Color32::from_gray(120)); } }
                         if resp.clicked() { gui.record.go_to_index(*idx); gui.comment_edit = info.comment.clone().unwrap_or_default(); }
-                        if resp.secondary_clicked() { gui.tree_context_node = Some(*idx); gui.tree_context_pos = node_rect.center(); gui.show_tree_context_menu = true; }
+                        if resp.secondary_clicked() { gui.tree_context_node = Some(*idx); gui.tree_context_pos = node_rect.center(); gui.tree_window_seq = gui.tree_window_seq.wrapping_add(1); gui.show_tree_context_menu = true; }
                         if let Some(c) = &info.comment { painter.text(egui::pos2(node_rect.right() + 6.0, node_rect.center().y - 6.0), egui::Align2::LEFT_TOP, c.clone(), egui::FontId::proportional(12.0), Color32::BLACK); }
                     }
                 });
@@ -463,7 +464,7 @@ pub(super) fn central_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
             if response.secondary_clicked() && !gui.show_context_window {
                 if let Some(pos) = response.interact_pointer_pos() {
                     if let Some(pt) = super::board::screen_pos_to_point(board_rect, pos, gui.record.board_size()) {
-                        gui.context_node = gui.record.find_move_at_point(pt); gui.context_point = Some(pt); gui.context_pos = pos; gui.show_context_window = true;
+                        gui.context_node = gui.record.find_move_at_point(pt); gui.context_point = Some(pt); gui.context_pos = pos; gui.context_window_seq = gui.context_window_seq.wrapping_add(1); gui.show_context_window = true;
                     }
                 }
             }
@@ -546,7 +547,7 @@ pub(super) fn error_window(gui: &mut super::GoGui, ctx: &egui::Context) {
 pub(super) fn illegal_move_popup(gui: &mut super::GoGui, ui: &mut egui::Ui) {
     if !gui.show_illegal_move_popup { return; }
     gui.board_disabled = true;
-    dialog_window("Illegal Move").resizable(false).show(ui.ctx(), |ui| {
+    dialog_window("Illegal Move").resizable(false).default_width(360.0).show(ui.ctx(), |ui| {
         ui.add_space(super::SPACING);
         ui.label(egui::RichText::new(gui.illegal_move_error.as_deref().unwrap_or("Unknown error")).color(Color32::from_rgb(200, 100, 50)).size(14.0));
         ui.add_space(super::SECTION_SPACING);
@@ -558,24 +559,40 @@ pub(super) fn illegal_move_popup(gui: &mut super::GoGui, ui: &mut egui::Ui) {
 pub(super) fn context_menu(gui: &mut super::GoGui, ctx: &egui::Context) {
     if !gui.show_context_window { return; }
     let node_idx = gui.context_node;
-    egui::Window::new("Move Options").default_pos(gui.context_pos).show(ctx, |ui| {
+    let mut close_context = false;
+    let inner = dialog_window("Move Options")
+        .id(egui::Id::new(format!("move_options_{}", gui.context_window_seq)))
+        .default_width(240.0)
+        .default_pos(gui.context_pos)
+        .show(ctx, |ui| {
         ui.add_space(super::SPACING);
         if let Some(pt) = gui.context_point { let board_size = gui.record.board_size(); ui.label(egui::RichText::new(format!("Position: {}", pt.to_gtp(board_size))).size(14.0)); ui.add_space(super::SPACING); }
         if let Some(idx) = node_idx { ui.label(format!("Node: {}", idx)); ui.add_space(super::SPACING); }
-        ui.horizontal(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if let Some(idx) = node_idx { if styled_button(ui, "Go to", true).clicked() { gui.record.go_to_index(idx); gui.context_node = None; gui.context_point = None; gui.show_context_window = false; ui.close(); } } if ui.add(egui::Button::new("Cancel").min_size(Vec2::new(80.0, super::BUTTON_HEIGHT))).clicked() { gui.context_node = None; gui.show_context_window = false; ui.close(); } }); });
+        ui.horizontal(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if let Some(idx) = node_idx { if styled_button(ui, "Go to", true).clicked() { gui.record.go_to_index(idx); gui.context_node = None; gui.context_point = None; close_context = true; ui.close(); } } if ui.add(egui::Button::new("Cancel").min_size(Vec2::new(80.0, super::BUTTON_HEIGHT))).clicked() { gui.context_node = None; close_context = true; ui.close(); } }); });
         ui.add_space(super::SPACING);
     });
+    if close_context { gui.show_context_window = false; }
+    // 保存窗口位置以便下次打开使用（只有在窗口实际显示时更新）
+    if let Some(ir) = inner { gui.context_pos = ir.response.rect.min; }
 }
 
 pub(super) fn tree_context_menu(gui: &mut super::GoGui, ctx: &egui::Context) {
     if !gui.show_tree_context_menu { return; }
     let node_idx = gui.tree_context_node;
-    egui::Window::new("Tree Options").default_pos(gui.tree_context_pos).show(ctx, |ui| {
+    let mut close_tree_context = false;
+    let inner = dialog_window("Tree Options")
+        .id(egui::Id::new(format!("tree_options_{}", gui.tree_window_seq)))
+        .default_width(240.0)
+        .default_pos(gui.tree_context_pos)
+        .show(ctx, |ui| {
         ui.add_space(super::SPACING);
         if let Some(idx) = node_idx { ui.label(format!("Node: {}", idx)); ui.add_space(super::SPACING); }
-        ui.horizontal(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if let Some(idx) = node_idx { if styled_button(ui, "Go to", true).clicked() { gui.record.go_to_index(idx); gui.comment_edit = gui.record.all_nodes().into_iter().find(|(i, _)| *i == idx).map(|(_, info)| info.comment.unwrap_or_default()).unwrap_or_default(); gui.tree_context_node = None; gui.show_tree_context_menu = false; ui.close(); } } if let Some(idx) = node_idx { if !gui.record.is_root(idx) && gui.edit_mode { if styled_button(ui, "Delete Subtree", true).clicked() { gui.confirm_delete_node = Some(idx); gui.show_delete_confirm = true; gui.tree_context_node = None; gui.show_tree_context_menu = false; ui.close(); } } } if ui.add(egui::Button::new("Cancel").min_size(Vec2::new(80.0, super::BUTTON_HEIGHT))).clicked() { gui.tree_context_node = None; gui.show_tree_context_menu = false; ui.close(); } }); });
+        ui.horizontal(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if let Some(idx) = node_idx { if styled_button(ui, "Go to", true).clicked() { gui.record.go_to_index(idx); gui.comment_edit = gui.record.all_nodes().into_iter().find(|(i, _)| *i == idx).map(|(_, info)| info.comment.unwrap_or_default()).unwrap_or_default(); gui.tree_context_node = None; close_tree_context = true; ui.close(); } } if let Some(idx) = node_idx { if !gui.record.is_root(idx) && gui.edit_mode { if styled_button(ui, "Delete Subtree", true).clicked() { gui.confirm_delete_node = Some(idx); gui.show_delete_confirm = true; gui.tree_context_node = None; close_tree_context = true; ui.close(); } } } if ui.add(egui::Button::new("Cancel").min_size(Vec2::new(80.0, super::BUTTON_HEIGHT))).clicked() { gui.tree_context_node = None; close_tree_context = true; ui.close(); } }); });
         ui.add_space(super::SPACING);
     });
+    if close_tree_context { gui.show_tree_context_menu = false; }
+    // 保存窗口位置（只有在窗口实际显示时更新）
+    if let Some(ir) = inner { gui.tree_context_pos = ir.response.rect.min; }
 }
 
 pub(super) fn delete_confirm_dialog(gui: &mut super::GoGui, ctx: &egui::Context) {
