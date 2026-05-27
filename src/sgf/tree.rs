@@ -3,7 +3,6 @@
 //! 实现 SGF 游戏树的树形数据结构。
 
 use crate::{
-    Move,
     model::{Color, Point},
     sgf::property::Property,
 };
@@ -16,7 +15,7 @@ use std::collections::{HashMap, VecDeque};
 pub struct Node {
     /// 节点属性数据
     pub data: HashMap<Property, Vec<String>>,
-    /// 父节点索引
+    /// 父节点索引，None 表示根节点，可以有多个根节点
     pub parent_index: Option<usize>,
     /// 子节点索引列表
     pub children: Vec<usize>,
@@ -41,7 +40,7 @@ impl Node {
     }
 
     /// 获取指定属性的第一个值
-    pub fn get_first(&self, prop: Property) -> Option<&String> {
+    pub fn get_first(&self, prop: &Property) -> Option<&String> {
         self.get(&prop)?.first()
     }
 
@@ -50,7 +49,7 @@ impl Node {
         self.data.insert(prop, values);
     }
 
-    /// 添加属性值
+    /// 追加属性值
     pub fn add_value(&mut self, prop: Property, value: String) {
         self.data.entry(prop).or_default().push(value);
     }
@@ -65,12 +64,12 @@ impl Node {
         self.contains(Property::B) || self.contains(Property::W)
     }
 
-    /// 检查是否包含设置属性（AB、AW 或 AE）
+    /// 检查是否包含setup属性（AB、AW 或 AE）
     pub fn has_setup(&self) -> bool {
         self.contains(Property::AB) || self.contains(Property::AW) || self.contains(Property::AE)
     }
 
-    /// 检查是否包含着法或设置属性
+    /// 检查是否包含着法或setup属性
     pub fn has_move_or_setup(&self) -> bool {
         self.has_move() || self.has_setup()
     }
@@ -88,7 +87,7 @@ impl Node {
         }
     }
 
-    /// 从节点提取着法
+    /// 从节点提取着法信息
     ///
     /// 返回 (颜色, 位置)，pass 时位置为 None
     pub fn to_move(&self, size: u8) -> Option<(Color, Option<Point>)> {
@@ -115,22 +114,6 @@ impl Node {
         None
     }
 
-    /// 从节点提取完整着法
-    ///
-    /// 返回 `Move`，pass 时返回 `Move::pass(color)`
-    pub fn to_move_full(&self, size: u8) -> Option<Move> {
-        if let Some(v) = self.get(&Property::B) {
-            if let Some(s) = v.first() {
-                return crate::sgf::property_str_to_move(s, Color::Black, size);
-            }
-        }
-        if let Some(v) = self.get(&Property::W) {
-            if let Some(s) = v.first() {
-                return crate::sgf::property_str_to_move(s, Color::White, size);
-            }
-        }
-        None
-    }
 }
 
 /// 游戏树错误类型

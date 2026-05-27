@@ -22,8 +22,9 @@ use egui::{Color32, Layout, Sense, Stroke, Vec2};
 use std::collections::HashMap;
 
 use go_game::Board;
+use go_game::GoError;
 use go_game::model::{Color, Move, Point};
-use go_game::record::{FileError, GoRecord, NodeInfo, StoneMark, default_komi};
+use go_game::record::{GoRecord, NodeInfo, StoneMark, default_komi};
 
 const BUTTON_HEIGHT: f32 = 32.0;
 const SPACING: f32 = 12.0;
@@ -251,22 +252,22 @@ impl eframe::App for GoGui {
         ui.input(|input| {
             // 键盘快捷键处理
             if input.key_pressed(egui::Key::ArrowLeft) {
-                self.record.go_prev();
+                self.record.prev();
                 self.scroll_to_node = self.record.current_index();
                 self.sync_comment_edit();
             }
             if input.key_pressed(egui::Key::ArrowRight) {
-                self.record.go_next();
+                self.record.next();
                 self.scroll_to_node = self.record.current_index();
                 self.sync_comment_edit();
             }
             if input.key_pressed(egui::Key::Home) {
-                self.record.go_first();
+                self.record.first();
                 self.scroll_to_node = self.record.current_index();
                 self.sync_comment_edit();
             }
             if input.key_pressed(egui::Key::End) {
-                self.record.go_last();
+                self.record.last();
                 self.scroll_to_node = self.record.current_index();
                 self.sync_comment_edit();
             }
@@ -287,12 +288,12 @@ impl eframe::App for GoGui {
                 if self.board_rect.contains(hover_pos) {
                     self.scroll_accumulator += input.smooth_scroll_delta.y;
                     if self.scroll_accumulator >= 36.0 {
-                        self.record.go_next();
+                        self.record.next();
                         self.scroll_to_node = self.record.current_index();
                         self.scroll_accumulator = 0.0;
                         self.sync_comment_edit();
                     } else if self.scroll_accumulator <= -36.0 {
-                        self.record.go_prev();
+                        self.record.prev();
                         self.scroll_to_node = self.record.current_index();
                         self.scroll_accumulator = 0.0;
                         self.sync_comment_edit();
@@ -330,22 +331,22 @@ impl GoGui {
             ui.horizontal(|ui| {
                 let in_special_mode = self.marking_mode || self.placing_mode;
                 if ui.button("|<").clicked() && !in_special_mode {
-                    self.record.go_first();
+                    self.record.first();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
                 if ui.button("<").clicked() && !in_special_mode {
-                    self.record.go_prev();
+                    self.record.prev();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
                 if ui.button(">").clicked() && !in_special_mode {
-                    self.record.go_next();
+                    self.record.next();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
                 if ui.button(">|").clicked() && !in_special_mode {
-                    self.record.go_last();
+                    self.record.last();
                     self.scroll_to_node = self.record.current_index();
                     self.sync_comment_edit();
                 }
@@ -474,12 +475,9 @@ impl GoGui {
                         Err(e) => {
                             self.show_error_window = true;
                             self.error_message = match e {
-                                FileError::Io(err) => {
-                                    format!("Failed to read file: {}", err)
-                                }
-                                FileError::Parse(err) => {
-                                    format!("SGF parse error: {}", err)
-                                }
+                                GoError::Io(err) => format!("Failed to read file: {}", err),
+                                GoError::Parse(err) => format!("SGF parse error: {}", err),
+                                _ => format!("Failed to load file: {}", e),
                             };
                         }
                     }
@@ -904,7 +902,7 @@ impl GoGui {
 
                                 // 点击节点跳转到该位置
                                 if resp.clicked() {
-                                    self.record.go_to(*idx);
+                                    self.record.go_to_index(*idx);
                                     self.comment_edit = info.comment.clone().unwrap_or_default();
                                 }
 
@@ -1405,7 +1403,7 @@ impl GoGui {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if let Some(idx) = node_idx {
                             if styled_button(ui, "Go to", true).clicked() {
-                                self.record.go_to(idx);
+                                self.record.go_to_index(idx);
                                 self.context_node = None;
                                 self.context_point = None;
                                 self.show_context_window = false;
@@ -1420,7 +1418,6 @@ impl GoGui {
                             .clicked()
                         {
                             self.context_node = None;
-                            self.context_point = None;
                             self.show_context_window = false;
                             ui.close();
                         }
@@ -1450,7 +1447,7 @@ impl GoGui {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if let Some(idx) = node_idx {
                             if styled_button(ui, "Go to", true).clicked() {
-                                self.record.go_to(idx);
+                                self.record.go_to_index(idx);
                                 self.comment_edit = self
                                     .record
                                     .all_nodes()
@@ -1644,7 +1641,7 @@ impl GoGui {
                                 );
                             }
 
-                            self.record.go_first();
+                            self.record.first();
                             self.info_game_name.clear();
                             self.info_black.clear();
                             self.info_black_rank.clear();

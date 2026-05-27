@@ -29,7 +29,7 @@
 //! record.add_move(go_game::Move::new(go_game::Color::Black, go_game::Point::new(3, 3))).unwrap();
 //!
 //! // 导出为 SGF
-//! let exported = export(&record.tree);
+//! let exported = export(&record.tree).unwrap();
 //! ```
 //!
 //! # GUI 使用
@@ -39,11 +39,14 @@
 //! ```
 
 pub mod board;
+pub mod error;
 pub mod model;
+pub mod prelude;
 pub mod record;
 pub mod sgf;
 
 pub use board::{Board, IllegalMoveError};
+pub use error::GoError;
 pub use model::{Color, Move, Point};
 pub use record::{GameInfo, GoRecord, NodeInfo, StoneMark, default_komi};
 pub use sgf::{

@@ -42,3 +42,26 @@ impl Display for Color {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_color_fmt() {
+        let w = Color::White;
+        let b = Color::Black;
+        assert_eq!(w,b.opposite());
+
+        assert_eq!("W",w.to_string());
+        assert_eq!("B",b.to_string());
+
+        assert_eq!(Color::from_str("W").unwrap(), w);
+        assert_eq!(Color::from_str("w").unwrap(), w);
+        assert!(Color::from_str("s").is_none());
+
+        assert_eq!(Color::from_str("B").unwrap(), b);
+        assert_eq!(Color::from_str("b").unwrap(), b);
+    }
+}

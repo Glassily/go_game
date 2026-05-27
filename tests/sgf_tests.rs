@@ -31,9 +31,9 @@ fn test_parse_basic_properties() {
     let root = tree.get_root().expect("root exists");
     let node = tree.get_node(root).expect("root node");
 
-    assert_eq!(node.get_first(Property::SZ).map(|s| s.as_str()), Some("9"));
+    assert_eq!(node.get_first(&Property::SZ).map(|s| s.as_str()), Some("9"));
     assert_eq!(
-        node.get_first(Property::KM).map(|s| s.as_str()),
+        node.get_first(&Property::KM).map(|s| s.as_str()),
         Some("5.5")
     );
 
@@ -42,7 +42,7 @@ fn test_parse_basic_properties() {
 
     let n1 = tree.get_node(children[0]).unwrap();
     assert!(n1.contains(Property::B));
-    assert_eq!(n1.get_first(Property::B).map(|s| s.as_str()), Some("aa"));
+    assert_eq!(n1.get_first(&Property::B).map(|s| s.as_str()), Some("aa"));
 }
 
 #[test]
@@ -94,11 +94,11 @@ fn test_parse_simple_variations() {
 
     let v1 = tree.get_node(variations[0]).unwrap();
     assert!(v1.contains(Property::W));
-    assert_eq!(v1.get_first(Property::W).map(|s| s.as_str()), Some("bb"));
+    assert_eq!(v1.get_first(&Property::W).map(|s| s.as_str()), Some("bb"));
 
     let v2 = tree.get_node(variations[1]).unwrap();
     assert!(v2.contains(Property::W));
-    assert_eq!(v2.get_first(Property::W).map(|s| s.as_str()), Some("cc"));
+    assert_eq!(v2.get_first(&Property::W).map(|s| s.as_str()), Some("cc"));
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn test_parse_variation_in_main_line() {
     assert_eq!(
         tree.get_node(variations[0])
             .unwrap()
-            .get_first(Property::B)
+            .get_first(&Property::B)
             .map(|s| s.as_str()),
         Some("cc")
     );
@@ -131,7 +131,7 @@ fn test_parse_variation_in_main_line() {
     assert_eq!(
         tree.get_node(variations[1])
             .unwrap()
-            .get_first(Property::B)
+            .get_first(&Property::B)
             .map(|s| s.as_str()),
         Some("dd")
     );
@@ -210,19 +210,19 @@ fn test_parse_meta_properties() {
     let node = tree.get_node(root).unwrap();
 
     assert_eq!(
-        node.get_first(Property::KM).map(|s| s.as_str()),
+        node.get_first(&Property::KM).map(|s| s.as_str()),
         Some("6.5")
     );
     assert_eq!(
-        node.get_first(Property::RU).map(|s| s.as_str()),
+        node.get_first(&Property::RU).map(|s| s.as_str()),
         Some("Japanese")
     );
     assert_eq!(
-        node.get_first(Property::PW).map(|s| s.as_str()),
+        node.get_first(&Property::PW).map(|s| s.as_str()),
         Some("Black")
     );
     assert_eq!(
-        node.get_first(Property::PB).map(|s| s.as_str()),
+        node.get_first(&Property::PB).map(|s| s.as_str()),
         Some("White")
     );
 }
@@ -280,7 +280,7 @@ fn test_whitespace_only_input() {
 fn test_export_roundtrip() {
     let sgf = "(;FF[4]SZ[9]KM[6.5];B[aa];W[bb])";
     let tree = parse(sgf).expect("parse should succeed");
-    let exported = export(&tree);
+    let exported = export(&tree).unwrap();
     let reparsed = parse(&exported).expect("reparse exported should succeed");
     assert_eq!(tree.nodes.len(), reparsed.nodes.len());
 }
@@ -295,7 +295,7 @@ fn test_complex_sgf_roundtrip_and_validate() {
     assert!(root_node.contains(Property::AB));
     assert!(root_node.contains(Property::C));
 
-    let exported = export(&tree);
+    let exported = export(&tree).unwrap();
     let reparsed = parse(&exported).expect("reparse exported sgf");
     assert!(reparsed.get_root().is_some());
 
@@ -306,7 +306,7 @@ fn test_complex_sgf_roundtrip_and_validate() {
 fn test_export_preserves_variation_structure() {
     let sgf = "(;FF[4]SZ[9];B[aa](;W[bb];B[cc])(;W[dd];B[ee]))";
     let tree = parse(sgf).unwrap();
-    let exported = export(&tree);
+    let exported = export(&tree).unwrap();
     let reparsed = parse(&exported).unwrap();
 
     let root_idx = tree.get_root().unwrap();
@@ -344,7 +344,7 @@ fn test_escape_chars_in_export() {
 
     let root_idx = tree.get_root().unwrap();
     let node = tree.get_node(root_idx).unwrap();
-    let comment = node.get_first(Property::C).unwrap();
+    let comment = node.get_first(&Property::C).unwrap();
     assert!(comment.contains("\\"));
     assert!(comment.contains("]"));
 }

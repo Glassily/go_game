@@ -138,7 +138,7 @@ impl SgfValidator {
             if handicap > 1 {
                 initial_next_turn = ModelColor::White;
             }
-            if let Some(pl) = node.get_first(Property::PL) {
+            if let Some(pl) = node.get_first(&Property::PL) {
                 if let Some(color) = Color::from_str(pl) {
                     initial_next_turn = color;
                 }
@@ -210,7 +210,7 @@ impl SgfValidator {
         result: &mut ValidationResult,
     ) -> Result<(u8, u8), ()> {
         let node = tree.get_node(root_idx).ok_or(())?;
-        let board_size = match node.get_first(Property::SZ) {
+        let board_size = match node.get_first(&Property::SZ) {
             Some(s) => {
                 let sz = s.split(':').next().unwrap_or(s);
                 match sz.parse::<u8>() {
@@ -233,7 +233,7 @@ impl SgfValidator {
             });
         }
         let handicap = node
-            .get_first(Property::HA)
+            .get_first(&Property::HA)
             .and_then(|s| s.parse().ok())
             .unwrap_or(0);
         Ok((board_size, handicap))
@@ -439,7 +439,7 @@ impl SgfValidator {
                             }
                         }
                     }
-                    if let Some(pl) = node.get_first(Property::PL) {
+                    if let Some(pl) = node.get_first(&Property::PL) {
                         if let Some(color) = Color::from_str(pl) {
                             next_turn = color;
                         }

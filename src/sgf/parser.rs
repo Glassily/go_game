@@ -50,7 +50,7 @@ pub struct SgfParser {
     pos: usize,
     /// 解析出的游戏树
     tree: GameTree,
-    /// 是否启用严格模式（未知属性视为错误）
+    /// 是否启用严格模式
     strict: bool,
 }
 

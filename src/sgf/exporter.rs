@@ -19,10 +19,10 @@ impl<'a> SgfExporter<'a> {
     }
 
     /// 执行导出，返回 SGF 格式字符串
-    pub fn export(&self) -> String {
+    pub fn export(&self) -> Result<String, crate::GoError> {
         let mut out = String::new();
-        self.write_collection(&mut out).unwrap();
-        out
+        self.write_collection(&mut out)?;
+        Ok(out)
     }
 
     /// 写入 SGF 集合结构

@@ -33,7 +33,7 @@ mod validator;
 
 pub use exporter::SgfExporter;
 pub use parser::{ParseError, SgfParser};
-pub use property::{Property, property_str_to_move};
+pub use property::Property;
 pub use tree::{GameTree, Node, TreeError};
 pub use validator::{SgfValidator, ValidationError, ValidationResult};
 
@@ -52,8 +52,8 @@ pub use validator::{SgfValidator, ValidationError, ValidationResult};
 /// let sgf = "(;FF[4]SZ[19]KM[6.5];B[pd];W[dd])";
 /// let tree = parse(sgf).unwrap();
 /// ```
-pub fn parse(sgf: &str) -> Result<GameTree, ParseError> {
-    SgfParser::new(sgf).parse()
+pub fn parse(sgf: &str) -> Result<GameTree, crate::GoError> {
+    SgfParser::new(sgf).parse().map_err(Into::into)
 }
 
 /// 导出游戏树为 SGF 格式字符串
@@ -63,7 +63,7 @@ pub fn parse(sgf: &str) -> Result<GameTree, ParseError> {
 ///
 /// # 返回
 /// SGF 格式的字符串
-pub fn export(tree: &GameTree) -> String {
+pub fn export(tree: &GameTree) -> Result<String, crate::GoError> {
     SgfExporter::new(tree).export()
 }
 

@@ -25,28 +25,11 @@ use chardetng::EncodingDetector;
 use chardetng::Iso2022JpDetection;
 
 use crate::Node;
-use crate::board::{Board, IllegalMoveError};
+use crate::board::Board;
 use crate::model::{Color, Move, Point};
-use crate::sgf::{GameTree, ParseError, Property, export, parse};
+use crate::sgf::{GameTree, Property, parse};
 
-/// 文件操作错误类型
-#[derive(Debug)]
-pub enum FileError {
-    Io(std::io::Error),
-    Parse(ParseError),
-}
-
-impl From<std::io::Error> for FileError {
-    fn from(err: std::io::Error) -> Self {
-        FileError::Io(err)
-    }
-}
-
-impl From<ParseError> for FileError {
-    fn from(err: ParseError) -> Self {
-        FileError::Parse(err)
-    }
-}
+// 文件 I/O 和解析错误现在使用 crate::GoError 统一表示
 
 /// 棋盘标记类型枚举
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,7 +230,7 @@ impl GoRecord {
         self.tree
             .get_root()
             .and_then(|idx| self.tree.get_node(idx))
-            .and_then(|n| n.get_first(Property::HA))
+            .and_then(|n| n.get_first(&Property::HA))
             .and_then(|s| s.parse().ok())
             .unwrap_or(0)
     }
@@ -262,7 +245,7 @@ impl GoRecord {
     }
 
     /// 移动到上一个节点（父节点）
-    pub fn go_prev(&mut self) {
+    pub fn prev(&mut self) {
         if let Some(c) = self.current_idx {
             self.current_idx = self.tree.get_parent(c);
             self.rebuild_board_to(self.current_idx);
@@ -270,7 +253,7 @@ impl GoRecord {
     }
 
     /// 移动到下一个节点（主变体分支）
-    pub fn go_next(&mut self) {
+    pub fn next(&mut self) {
         if let Some(c) = self.current_idx {
             let ch = self.tree.get_children(c);
             if !ch.is_empty() {
@@ -284,13 +267,13 @@ impl GoRecord {
     }
 
     /// 移动到第一个节点（主变体根节点）
-    pub fn go_first(&mut self) {
+    pub fn first(&mut self) {
         self.current_idx = self.tree.get_root();
         self.rebuild_board_to(self.current_idx);
     }
 
     /// 移动到最后一个节点（主变体末端）
-    pub fn go_last(&mut self) {
+    pub fn last(&mut self) {
         let mut cur = self.tree.get_root();
         while let Some(c) = cur {
             let ch = self.tree.get_children(c);
@@ -303,8 +286,8 @@ impl GoRecord {
         self.rebuild_board_to(self.current_idx);
     }
 
-    /// 移动到指定节点
-    pub fn go_to(&mut self, idx: usize) {
+    /// 移动到指定节点（按索引）
+    pub fn go_to_index(&mut self, idx: usize) {
         self.current_idx = Some(idx);
         self.rebuild_board_to(self.current_idx);
     }
@@ -320,9 +303,9 @@ impl GoRecord {
     ///
     /// # 错误
     /// - `TreeError::InvalidRootChange`：不能删除根节点
-    pub fn delete_subtree(&mut self, idx: usize) -> Result<(), crate::sgf::TreeError> {
+    pub fn delete_subtree(&mut self, idx: usize) -> Result<(), crate::GoError> {
         if Some(idx) == self.tree.get_root() {
-            return Err(crate::sgf::TreeError::InvalidRootChange);
+            return Err(crate::TreeError::InvalidRootChange.into());
         }
 
         let parent = self.tree.get_parent(idx);
@@ -491,12 +474,12 @@ impl GoRecord {
     ///
     /// # 错误
     /// - `IllegalMoveError`：着法不合法（如自杀、打劫）
-    pub fn add_move(&mut self, mv: Move) -> Result<(), IllegalMoveError> {
+    pub fn add_move(&mut self, mv: Move) -> Result<(), crate::GoError> {
         // 让子棋的特殊检查：第一步必须是白棋
         if self.get_handicap() > 1 {
             let move_count = self.count_moves_in_path();
             if move_count == 0 && mv.color != Color::White {
-                return Err(IllegalMoveError::InvalidMove);
+                return Err(crate::IllegalMoveError::InvalidMove.into());
             }
         }
 
@@ -597,7 +580,7 @@ impl GoRecord {
                     if has_move_or_setup(node, false) {
                         move_count += 1;
                     }
-                    if let Some(pl) = node.get_first(Property::PL) {
+                    if let Some(pl) = node.get_first(&Property::PL) {
                         last_pl = Color::from_str(pl);
                     }
                 }
@@ -607,7 +590,7 @@ impl GoRecord {
                 if has_move_or_setup(node, true) {
                     move_count += 1;
                 }
-                if let Some(pl) = node.get_first(Property::PL) {
+                if let Some(pl) = node.get_first(&Property::PL) {
                     last_pl = Color::from_str(pl);
                 }
             }
@@ -616,7 +599,7 @@ impl GoRecord {
                 if has_move_or_setup(node, true) {
                     move_count += 1;
                 }
-                if let Some(pl) = node.get_first(Property::PL) {
+                if let Some(pl) = node.get_first(&Property::PL) {
                     last_pl = Color::from_str(pl);
                 }
             }
@@ -984,7 +967,7 @@ impl GoRecord {
             if let Some(node) = self.tree.get_node(idx) {
                 // 解析棋盘大小
                 let size = node
-                    .get_first(Property::SZ)
+                    .get_first(&Property::SZ)
                     .and_then(|s| {
                         let sz_val = s.split(':').next().unwrap_or(s);
                         sz_val.parse::<u8>().ok()
@@ -1004,18 +987,18 @@ impl GoRecord {
     }
 
     /// 从文件加载 SGF
-    pub fn load_from_file(&mut self, path: &Path) -> Result<(), FileError> {
+    pub fn load_from_file(&mut self, path: &Path) -> Result<(), crate::GoError> {
         let bytes = fs::read(path)?;
         let content = Self::decode_sgf_content(&bytes);
-        let tree = parse(&content).map_err(FileError::Parse)?;
+        let tree = parse(&content)?;
         self.load_sgf(tree);
         Ok(())
     }
 
     /// 保存到文件
-    pub fn save_to_file(&self, path: &Path) -> Result<(), std::io::Error> {
-        let s = export(&self.tree);
-        fs::write(path, s)
+    pub fn save_to_file(&self, path: &Path) -> Result<(), crate::GoError> {
+        let s = crate::sgf::export(&self.tree)?;
+        fs::write(path, s).map_err(Into::into)
     }
 
     /// 自动检测编码并解码 SGF 内容
@@ -1570,7 +1553,7 @@ fn apply_node_to_board(
     // B：黑棋着法
     if let Some(v) = node.get(&Property::B) {
         if let Some(s) = v.first() {
-            if let Some(mv) = crate::sgf::property_str_to_move(s, Color::Black, size) {
+            if let Some(mv) = Move::form_sgf_val(s, Color::Black, size) {
                 let (captured, ko) = board.apply_move_uncheck(&mv);
                 *black_captures += captured.len();
                 *ko_point = ko;
@@ -1581,7 +1564,7 @@ fn apply_node_to_board(
     // W：白棋着法
     if let Some(v) = node.get(&Property::W) {
         if let Some(s) = v.first() {
-            if let Some(mv) = crate::sgf::property_str_to_move(s, Color::White, size) {
+            if let Some(mv) = Move::form_sgf_val(s, Color::White, size) {
                 let (captured, ko) = board.apply_move_uncheck(&mv);
                 *white_captures += captured.len();
                 *ko_point = ko;

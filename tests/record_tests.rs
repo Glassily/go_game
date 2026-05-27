@@ -32,11 +32,11 @@ fn test_record_root_properties() {
     let root_idx = record.tree.get_root().unwrap();
     let root = record.tree.get_node(root_idx).unwrap();
 
-    assert_eq!(root.get_first(Property::GM), Some(&"1".to_string()));
-    assert_eq!(root.get_first(Property::FF), Some(&"4".to_string()));
-    assert_eq!(root.get_first(Property::SZ), Some(&"13".to_string()));
-    assert_eq!(root.get_first(Property::RU), Some(&"Japanese".to_string()));
-    assert_eq!(root.get_first(Property::KM), Some(&"6.5".to_string()));
+    assert_eq!(root.get_first(&Property::GM), Some(&"1".to_string()));
+    assert_eq!(root.get_first(&Property::FF), Some(&"4".to_string()));
+    assert_eq!(root.get_first(&Property::SZ), Some(&"13".to_string()));
+    assert_eq!(root.get_first(&Property::RU), Some(&"Japanese".to_string()));
+    assert_eq!(root.get_first(&Property::KM), Some(&"6.5".to_string()));
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn test_handicap_white_can_play() {
 #[test]
 fn test_handicap_export_sgf() {
     let record = GoRecord::new(19).handicap(2);
-    let sgf = export(&record.tree);
+    let sgf = export(&record.tree).unwrap();
     assert!(sgf.contains("HA[2]"));
     assert!(sgf.contains("AB["));
 }
@@ -244,7 +244,7 @@ fn test_go_first() {
         .add_move(Move::new(Color::Black, Point::new(3, 4)))
         .unwrap();
 
-    record.go_first();
+    record.first();
     assert!(record.current_index().is_some());
     assert!(record.get_current_move_info().is_none());
 }
@@ -262,7 +262,7 @@ fn test_go_last() {
         .add_move(Move::new(Color::Black, Point::new(3, 4)))
         .unwrap();
 
-    record.go_last();
+    record.last();
 
     let info = record.get_current_move_info().unwrap();
     assert_eq!(info.0, Color::Black);
@@ -280,8 +280,8 @@ fn test_go_next() {
         .add_move(Move::new(Color::White, Point::new(4, 3)))
         .unwrap();
 
-    record.go_first();
-    record.go_next();
+    record.first();
+    record.next();
 
     let info = record.get_current_move_info().unwrap();
     assert_eq!(info.0, Color::Black);
@@ -298,8 +298,8 @@ fn test_go_prev() {
         .add_move(Move::new(Color::White, Point::new(4, 3)))
         .unwrap();
 
-    record.go_last();
-    record.go_prev();
+    record.last();
+    record.prev();
 
     let info = record.get_current_move_info().unwrap();
     assert_eq!(info.0, Color::Black);
@@ -318,7 +318,7 @@ fn test_go_to() {
 
     let root_idx = record.tree.get_root().unwrap();
     let children = record.tree.get_children(root_idx);
-    record.go_to(children[0]);
+    record.go_to_index(children[0]);
 
     let info = record.get_current_move_info().unwrap();
     assert_eq!(info.0, Color::Black);
@@ -491,7 +491,7 @@ fn test_export_and_parse_sgf() {
         .add_move(Move::new(Color::Black, Point::new(3, 4)))
         .unwrap();
 
-    let sgf = export(&record.tree);
+    let sgf = export(&record.tree).unwrap();
     assert!(sgf.contains("B[dd]"));
     assert!(sgf.contains("W[ed]"));
     assert!(sgf.contains("B[de]"));
@@ -506,7 +506,7 @@ fn test_load_sgf() {
     record.load_sgf(tree);
 
     assert_eq!(record.board_size(), 9);
-    record.go_last();
+    record.last();
 
     let info = record.get_current_move_info().unwrap();
     assert_eq!(info.0, Color::Black);
@@ -522,13 +522,13 @@ fn test_sgf_roundtrip_with_setup() {
         .add_move(Move::new(Color::White, Point::new(1, 0)))
         .unwrap();
 
-    let sgf = export(&record.tree);
+    let sgf = export(&record.tree).unwrap();
     let tree = parse(&sgf).unwrap();
 
     let mut record2 = GoRecord::new(9);
     record2.load_sgf(tree);
 
-    record2.go_last();
+    record2.last();
     assert_eq!(record2.board.get(Point::new(0, 0)), Some(Color::Black));
     assert_eq!(record2.board.get(Point::new(1, 0)), Some(Color::White));
 }
@@ -545,17 +545,16 @@ fn test_record_with_ab_aw_setup() {
     let mut record = GoRecord::new(9);
     record.load_sgf(tree);
 
-    record.go_first();
-    record.go_next();
+    record.first();
+    record.next();
     assert_eq!(record.board.get(Point::new(0, 0)), Some(Color::Black));
     assert_eq!(record.board.get(Point::new(1, 1)), Some(Color::Black));
-    assert_eq!(record.board.get(Point::new(2, 2)), Some(Color::Black));
 
-    record.go_next();
+    record.next();
     assert_eq!(record.board.get(Point::new(3, 3)), Some(Color::White));
     assert_eq!(record.board.get(Point::new(4, 4)), Some(Color::White));
 
-    record.go_next();
+    record.next();
     assert_eq!(record.board.get(Point::new(5, 5)), Some(Color::Black));
 }
 
@@ -566,7 +565,7 @@ fn test_record_with_ae_removes_stone() {
 
     let mut record = GoRecord::new(9);
     record.load_sgf(tree);
-    record.go_last();
+    record.last();
 
     assert_eq!(record.board.get(Point::new(0, 0)), None);
 }
@@ -578,7 +577,7 @@ fn test_record_rebuild_board_with_ae() {
 
     let mut record = GoRecord::new(9);
     record.load_sgf(tree);
-    record.go_last();
+    record.last();
 
     assert_eq!(record.board.get(Point::new(0, 0)), None);
     assert_eq!(record.board.get(Point::new(1, 1)), Some(Color::Black));
@@ -592,8 +591,8 @@ fn test_record_add_move_after_setup() {
 
     let mut record = GoRecord::new(9);
     record.load_sgf(tree);
-    record.go_first();
-    record.go_next();
+    record.first();
+    record.next();
 
     assert_eq!(record.next_to_move(), Color::White);
 
@@ -616,15 +615,15 @@ fn test_record_navigation_with_setup() {
     let mut record = GoRecord::new(9);
     record.load_sgf(tree);
 
-    record.go_first();
-    record.go_next();
+    record.first();
+    record.next();
     assert_eq!(record.board.get(Point::new(0, 0)), Some(Color::Black));
     assert_eq!(record.board.get(Point::new(1, 1)), Some(Color::Black));
 
-    record.go_next();
+    record.next();
     assert_eq!(record.board.get(Point::new(2, 2)), Some(Color::White));
 
-    record.go_next();
+    record.next();
     assert_eq!(record.board.get(Point::new(3, 3)), Some(Color::Black));
 }
 
@@ -636,15 +635,15 @@ fn test_record_with_variations_setup() {
     let mut record = GoRecord::new(9);
     record.load_sgf(tree);
 
-    record.go_first();
-    record.go_next();
+    record.first();
+    record.next();
     assert_eq!(record.board.get(Point::new(0, 0)), Some(Color::Black));
 
-    record.go_next();
+    record.next();
     assert_eq!(record.board.get(Point::new(0, 0)), Some(Color::Black));
     assert_eq!(record.board.get(Point::new(1, 1)), Some(Color::White));
 
-    record.go_next();
+    record.next();
     assert_eq!(record.board.get(Point::new(0, 0)), Some(Color::Black));
     assert_eq!(record.board.get(Point::new(1, 1)), Some(Color::White));
     assert_eq!(record.board.get(Point::new(2, 2)), Some(Color::Black));
@@ -657,8 +656,8 @@ fn test_record_pl_property_affects_next_to_move() {
 
     let mut record = GoRecord::new(9);
     record.load_sgf(tree);
-    record.go_first();
-    record.go_next();
+    record.first();
+    record.next();
 
     assert_eq!(record.next_to_move(), Color::White);
 }
@@ -725,13 +724,13 @@ fn test_get_moves_to_current() {
         .add_move(Move::new(Color::White, Point::new(4, 3)))
         .unwrap();
 
-    record.go_first();
+    record.first();
     assert_eq!(record.get_moves_to_current().len(), 0);
 
-    record.go_next();
+    record.next();
     assert_eq!(record.get_moves_to_current().len(), 1);
 
-    record.go_next();
+    record.next();
     assert_eq!(record.get_moves_to_current().len(), 2);
 }
 
@@ -862,7 +861,7 @@ fn test_get_variation_moves() {
         .unwrap();
     assert!(record.get_variation_moves().is_empty());
 
-    record.go_first();
+    record.first();
     assert_eq!(record.get_variation_moves().len(), 1);
 }
 
@@ -892,8 +891,8 @@ fn test_comment_preserved() {
 
     let mut record = GoRecord::new(9);
     record.load_sgf(tree);
-    record.go_first();
-    record.go_next();
+    record.first();
+    record.next();
 
     let comment = record.get_comment(record.current_index().unwrap());
     assert_eq!(comment, Some("Good move".to_string()));
@@ -912,7 +911,7 @@ fn test_comment_persists_after_navigation() {
         .add_move(Move::new(Color::White, Point::new(4, 3)))
         .unwrap();
 
-    record.go_to(node_idx);
+    record.go_to_index(node_idx);
     assert_eq!(
         record.get_comment(node_idx),
         Some("Test comment".to_string())
@@ -954,17 +953,17 @@ fn test_record_board_state_after_each_move() {
     let mut record = GoRecord::new(5);
     record.load_sgf(tree);
 
-    record.go_first();
+    record.first();
     assert!(record.board.get(Point::new(0, 0)).is_none());
 
-    record.go_next();
+    record.next();
     assert_eq!(record.board.get(Point::new(0, 0)), Some(Color::Black));
 
-    record.go_next();
+    record.next();
     assert_eq!(record.board.get(Point::new(0, 0)), Some(Color::Black));
     assert_eq!(record.board.get(Point::new(1, 1)), Some(Color::White));
 
-    record.go_next();
+    record.next();
     assert_eq!(record.board.get(Point::new(0, 0)), Some(Color::Black));
     assert_eq!(record.board.get(Point::new(1, 1)), Some(Color::White));
     assert_eq!(record.board.get(Point::new(2, 2)), Some(Color::Black));

@@ -11,13 +11,13 @@ fn test_place_multiple_stones_same_node() {
     record.place_stone(Point::new(3, 3), Color::White);
     record.place_stone(Point::new(5, 5), Color::White);
 
-    let exported = export(&record.tree);
+    let exported = export(&record.tree).unwrap();
     println!("Exported SGF: {}", exported);
 
     let tree = parse(&exported).unwrap();
     let mut record2 = GoRecord::new(9);
     record2.load_sgf(tree);
-    record2.go_last();
+    record2.last();
 
     let stones = record2.get_stones();
     println!("Stones after re-import: {:?}", stones);
