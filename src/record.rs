@@ -394,6 +394,48 @@ impl GoRecord {
         }
     }
 
+    /// 添加一个新的根节点
+    ///
+    /// 创建一个新的空树，初始化基本属性，并切换到该树
+    ///
+    /// # 参数
+    /// - `size`: 棋盘大小
+    /// - `rules`: 规则名称
+    /// - `komi`: 贴目值
+    /// - `handicap`: 让子数
+    pub fn add_root(&mut self, size: u8, rules: &str, komi: &str, handicap: u8) {
+        let mut root_data = HashMap::new();
+        root_data.insert(Property::GM, vec!["1".to_string()]);
+        root_data.insert(Property::FF, vec!["4".to_string()]);
+        root_data.insert(Property::SZ, vec![size.to_string()]);
+        root_data.insert(Property::RU, vec![rules.to_string()]);
+
+        if handicap > 1 {
+            let star_points = Self::get_handicap_points(handicap, size);
+            let ab_values: Vec<String> = star_points
+                .iter()
+                .filter(|pt| pt.is_valid(size))
+                .map(|pt| pt.to_sgf())
+                .collect();
+            root_data.insert(Property::HA, vec![handicap.to_string()]);
+            root_data.insert(Property::AB, ab_values);
+            root_data.insert(Property::KM, vec!["0.5".to_string()]);
+            self.board = Self::setup_board(size, handicap);
+        } else {
+            root_data.insert(Property::KM, vec![komi.to_string()]);
+            self.board = Board::new(size);
+        }
+
+        if let Ok(idx) = self.tree.add_node(None, root_data) {
+            self.current_root = Some(idx);
+            self.current_idx = Some(idx);
+            self.black_captures = 0;
+            self.white_captures = 0;
+            self.ko_point = None;
+            self.next_to_move = Color::Black;
+        }
+    }
+
     /// 获取当前节点的子节点着法列表（用于显示变体提示）
     ///
     /// 返回每个子节点的着法信息：(颜色, 位置)，pass 时位置为 None

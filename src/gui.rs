@@ -151,6 +151,8 @@ pub struct GoGui {
     new_game_komi_edited: bool,
     /// 新游戏的让子数
     new_game_handicap: u8,
+    /// 新建游戏对话框是否从树选择对话框打开（用于添加新树）
+    new_game_from_tree_selector: bool,
     /// 滚动计数器（用于滚轮每格走一步，每格约36度）
     scroll_accumulator: f32,
     /// 棋盘区域矩形（用于判断鼠标是否在棋盘内）
@@ -226,6 +228,7 @@ impl GoGui {
             new_game_komi: String::from("6.5"),
             new_game_komi_edited: false,
             new_game_handicap: 0,
+            new_game_from_tree_selector: false,
             scroll_accumulator: 0.0,
             board_rect: egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(0.0, 0.0)),
             scroll_to_node: None,
@@ -1663,58 +1666,73 @@ impl GoGui {
                             close_dialog = true;
                         }
                         if styled_button(ui, "Create", true).clicked() {
-                            let mut record = GoRecord::new(self.new_game_board_size);
-                            if self.new_game_handicap > 0 {
-                                record = record.handicap(self.new_game_handicap);
-                            }
-                            self.record = record;
-                            self.marking_mode = false;
-                            self.placing_mode = false;
-                            self.record
-                                .set_root_property(go_game::Property::GM, vec!["1".to_string()]);
-                            self.record
-                                .set_root_property(go_game::Property::FF, vec!["4".to_string()]);
-                            self.record.set_root_property(
-                                go_game::Property::SZ,
-                                vec![self.new_game_board_size.to_string()],
-                            );
-                            self.record.set_root_property(
-                                go_game::Property::RU,
-                                vec![self.new_game_rules.clone()],
-                            );
-                            self.record.set_root_property(
-                                go_game::Property::KM,
-                                vec![self.new_game_komi.clone()],
-                            );
-                            if self.new_game_handicap > 0 {
-                                self.record.set_root_property(
-                                    go_game::Property::HA,
-                                    vec![self.new_game_handicap.to_string()],
+                            if self.new_game_from_tree_selector {
+                                self.record.add_root(
+                                    self.new_game_board_size,
+                                    &self.new_game_rules,
+                                    &self.new_game_komi,
+                                    self.new_game_handicap,
                                 );
-                            }
-
-                            self.record.first();
-                            self.info_game_name.clear();
-                            self.info_black.clear();
-                            self.info_black_rank.clear();
-                            self.info_white.clear();
-                            self.info_white_rank.clear();
-                            self.info_event.clear();
-                            self.info_round.clear();
-                            self.info_place.clear();
-                            self.info_date.clear();
-                            self.info_result.clear();
-                            self.info_komi = self.new_game_komi.clone();
-                            self.info_rules = self.new_game_rules.clone();
-                            self.info_handicap = if self.new_game_handicap > 0 {
-                                self.new_game_handicap.to_string()
+                                self.scroll_to_node = self.record.current_index();
+                                self.sync_comment_edit();
                             } else {
-                                String::new()
-                            };
-                            self.info_black_team.clear();
-                            self.info_white_team.clear();
-                            self.info_user.clear();
-                            self.comment_edit.clear();
+                                let mut record = GoRecord::new(self.new_game_board_size);
+                                if self.new_game_handicap > 0 {
+                                    record = record.handicap(self.new_game_handicap);
+                                }
+                                self.record = record;
+                                self.marking_mode = false;
+                                self.placing_mode = false;
+                                self.record.set_root_property(
+                                    go_game::Property::GM,
+                                    vec!["1".to_string()],
+                                );
+                                self.record.set_root_property(
+                                    go_game::Property::FF,
+                                    vec!["4".to_string()],
+                                );
+                                self.record.set_root_property(
+                                    go_game::Property::SZ,
+                                    vec![self.new_game_board_size.to_string()],
+                                );
+                                self.record.set_root_property(
+                                    go_game::Property::RU,
+                                    vec![self.new_game_rules.clone()],
+                                );
+                                self.record.set_root_property(
+                                    go_game::Property::KM,
+                                    vec![self.new_game_komi.clone()],
+                                );
+                                if self.new_game_handicap > 0 {
+                                    self.record.set_root_property(
+                                        go_game::Property::HA,
+                                        vec![self.new_game_handicap.to_string()],
+                                    );
+                                }
+
+                                self.record.first();
+                                self.info_game_name.clear();
+                                self.info_black.clear();
+                                self.info_black_rank.clear();
+                                self.info_white.clear();
+                                self.info_white_rank.clear();
+                                self.info_event.clear();
+                                self.info_round.clear();
+                                self.info_place.clear();
+                                self.info_date.clear();
+                                self.info_result.clear();
+                                self.info_komi = self.new_game_komi.clone();
+                                self.info_rules = self.new_game_rules.clone();
+                                self.info_handicap = if self.new_game_handicap > 0 {
+                                    self.new_game_handicap.to_string()
+                                } else {
+                                    String::new()
+                                };
+                                self.info_black_team.clear();
+                                self.info_white_team.clear();
+                                self.info_user.clear();
+                                self.comment_edit.clear();
+                            }
                             close_dialog = true;
                         }
                     });
@@ -1724,6 +1742,7 @@ impl GoGui {
 
         if close_dialog {
             self.show_new_game_dialog = false;
+            self.new_game_from_tree_selector = false;
         }
     }
 
@@ -1761,6 +1780,11 @@ impl GoGui {
 
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
+                    if ui.button("Add Tree").clicked() {
+                        self.show_tree_selector = false;
+                        self.new_game_from_tree_selector = true;
+                        self.show_new_game_dialog = true;
+                    }
                     if ui.button("Cancel").clicked() {
                         self.show_tree_selector = false;
                     }
