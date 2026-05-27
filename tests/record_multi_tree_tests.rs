@@ -396,3 +396,173 @@ fn test_record_mainline_with_multiple_roots() {
     let mainline = record.mainline();
     assert_eq!(mainline.len(), 3);
 }
+
+#[test]
+fn test_switch_to_root_updates_board_state() {
+    let sgf = "(;FF[4]SZ[9];B[aa];W[bb])(;FF[4]SZ[9];B[cc];W[dd];B[ee])";
+    let tree = parse(sgf).unwrap();
+
+    let mut record = GoRecord::new(9);
+    record.load_sgf(tree);
+
+    let roots = record.get_roots();
+    let root1 = roots[0];
+    let root2 = roots[1];
+
+    record.switch_to_root(root1);
+    record.last();
+    assert!(
+        record.board.get(Point::new(0, 0)).is_some(),
+        "First tree should have black stone at aa"
+    );
+    assert!(
+        record.board.get(Point::new(1, 1)).is_some(),
+        "First tree should have white stone at bb"
+    );
+
+    record.switch_to_root(root2);
+    record.last();
+    assert!(
+        record.board.get(Point::new(2, 2)).is_some(),
+        "Second tree should have black stone at cc"
+    );
+    assert!(
+        record.board.get(Point::new(2, 2)).is_some(),
+        "Second tree should have black stone at ee (not white at dd)"
+    );
+    assert!(
+        record.board.get(Point::new(0, 0)).is_none(),
+        "Second tree should NOT have stone at aa from first tree"
+    );
+}
+
+#[test]
+fn test_switch_to_root_updates_mainline() {
+    let sgf = "(;FF[4]SZ[9];B[aa];W[bb])(;FF[4]SZ[9];B[cc];W[dd];B[ee];W[ff])";
+    let tree = parse(sgf).unwrap();
+
+    let mut record = GoRecord::new(9);
+    record.load_sgf(tree);
+
+    let roots = record.get_roots();
+    let root1 = roots[0];
+    let root2 = roots[1];
+
+    record.switch_to_root(root1);
+    let mainline1 = record.mainline();
+    assert_eq!(
+        mainline1.len(),
+        3,
+        "First tree mainline should have 3 nodes"
+    );
+
+    record.switch_to_root(root2);
+    let mainline2 = record.mainline();
+    assert_eq!(
+        mainline2.len(),
+        5,
+        "Second tree mainline should have 5 nodes"
+    );
+}
+
+#[test]
+fn test_add_root_switches_to_new_tree() {
+    let sgf = "(;FF[4]SZ[9];B[aa])";
+    let tree = parse(sgf).unwrap();
+
+    let mut record = GoRecord::new(9);
+    record.load_sgf(tree);
+
+    assert_eq!(record.get_roots().len(), 1);
+    let first_root = record.get_roots()[0];
+
+    record.add_root(9, "Japanese", "6.5", 0);
+
+    assert_eq!(
+        record.get_roots().len(),
+        2,
+        "Should now have 2 roots after add_root"
+    );
+    assert_ne!(
+        record.get_current_root(),
+        Some(first_root),
+        "Should switch to new root after add_root"
+    );
+
+    record.last();
+    assert!(
+        record.board.get(Point::new(0, 0)).is_none(),
+        "New empty tree should have no stones"
+    );
+
+    record.switch_to_root(first_root);
+    record.last();
+    assert!(
+        record.board.get(Point::new(0, 0)).is_some(),
+        "First tree should still have its stone"
+    );
+}
+
+#[test]
+fn test_all_nodes_returns_only_current_tree() {
+    let sgf = "(;FF[4]SZ[9];B[aa];W[bb])(;FF[4]SZ[9];B[cc];W[dd])";
+    let tree = parse(sgf).unwrap();
+
+    let mut record = GoRecord::new(9);
+    record.load_sgf(tree);
+
+    let roots = record.get_roots();
+    let root1 = roots[0];
+    let root2 = roots[1];
+
+    record.switch_to_root(root1);
+    let nodes1 = record.all_nodes();
+    let node_indices1: Vec<usize> = nodes1.iter().map(|(i, _)| *i).collect();
+    assert!(node_indices1.contains(&root1), "Should include root1");
+    assert!(
+        !node_indices1.contains(&root2),
+        "Should NOT include root2 from different tree"
+    );
+
+    record.switch_to_root(root2);
+    let nodes2 = record.all_nodes();
+    let node_indices2: Vec<usize> = nodes2.iter().map(|(i, _)| *i).collect();
+    assert!(node_indices2.contains(&root2), "Should include root2");
+    assert!(
+        !node_indices2.contains(&root1),
+        "Should NOT include root1 from different tree"
+    );
+}
+
+#[test]
+fn test_all_nodes_after_add_root() {
+    let sgf = "(;FF[4]SZ[9];B[aa];W[bb])";
+    let tree = parse(sgf).unwrap();
+
+    let mut record = GoRecord::new(9);
+    record.load_sgf(tree);
+
+    let first_root = record.get_roots()[0];
+    let nodes_before = record.all_nodes().len();
+    assert_eq!(nodes_before, 3, "Should have 3 nodes before add_root");
+
+    record.add_root(9, "Japanese", "6.5", 0);
+
+    let nodes_after = record.all_nodes().len();
+    assert_eq!(
+        nodes_after, 1,
+        "all_nodes should only return current tree's nodes (1 new root)"
+    );
+
+    let all_indices: Vec<usize> = record.all_nodes().iter().map(|(i, _)| *i).collect();
+    assert!(
+        !all_indices.contains(&first_root),
+        "Should NOT include first_root from different tree"
+    );
+
+    let current_root = record.get_current_root().unwrap();
+    assert!(
+        all_indices.contains(&current_root),
+        "Should include current_root"
+    );
+}

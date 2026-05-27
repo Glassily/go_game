@@ -427,12 +427,7 @@ impl GoRecord {
         }
 
         if let Ok(idx) = self.tree.add_node(None, root_data) {
-            self.current_root = Some(idx);
-            self.current_idx = Some(idx);
-            self.black_captures = 0;
-            self.white_captures = 0;
-            self.ko_point = None;
-            self.next_to_move = Color::Black;
+            self.switch_to_root(idx);
         }
     }
 
@@ -1187,6 +1182,7 @@ impl GoRecord {
 
     /// 获取所有节点的列表
     pub fn all_nodes(&self) -> Vec<(usize, NodeInfo)> {
+        let current_root = self.current_root;
         self.tree
             .get_nodes()
             .iter()
@@ -1195,9 +1191,26 @@ impl GoRecord {
                 if node.deleted {
                     return None;
                 }
+                if let Some(root) = current_root {
+                    if !self.is_node_in_tree(root, i) {
+                        return None;
+                    }
+                }
                 self.get_node_info(i).map(|info| (i, info))
             })
             .collect()
+    }
+
+    /// 检查节点 idx 是否在以 root 为根的树中
+    fn is_node_in_tree(&self, root: usize, idx: usize) -> bool {
+        let mut cur = Some(idx);
+        while let Some(c) = cur {
+            if c == root {
+                return true;
+            }
+            cur = self.tree.get_parent(c);
+        }
+        false
     }
 
     /// 获取棋盘大小
