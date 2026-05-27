@@ -797,11 +797,6 @@ impl GoRecord {
         moves
     }
 
-    /// 获取节点总数
-    pub fn node_count(&self) -> usize {
-        self.tree.nodes.iter().filter(|n| !n.deleted).count()
-    }
-
     /// 获取指定节点的注释
     pub fn get_comment(&self, idx: usize) -> Option<String> {
         self.tree
@@ -837,7 +832,7 @@ impl GoRecord {
 
         if let Some(root) = self.tree.get_root() {
             let mut idx = root;
-            while idx < self.tree.nodes.len() {
+            while idx < self.tree.count_lived_nodes() {
                 if let Some(node) = self.tree.get_node(idx) {
                     if info.komi.is_none() {
                         info.komi = node.get(&Property::KM).and_then(|v| v.first().cloned());
@@ -1066,7 +1061,7 @@ impl GoRecord {
     /// 从后往前搜索，返回第一个在该位置的黑或白着法。
     pub fn find_move_at_point(&self, pt: Point) -> Option<usize> {
         let sgf_str = pt.to_sgf();
-        for (i, node) in self.tree.nodes.iter().enumerate().rev() {
+        for (i, node) in self.tree.get_nodes().iter().enumerate().rev() {
             if node.deleted {
                 continue;
             }
@@ -1106,7 +1101,7 @@ impl GoRecord {
     /// 获取所有节点的列表
     pub fn all_nodes(&self) -> Vec<(usize, NodeInfo)> {
         self.tree
-            .nodes
+            .get_nodes()
             .iter()
             .enumerate()
             .filter_map(|(i, node)| {

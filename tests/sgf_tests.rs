@@ -282,7 +282,7 @@ fn test_export_roundtrip() {
     let tree = parse(sgf).expect("parse should succeed");
     let exported = export(&tree).unwrap();
     let reparsed = parse(&exported).expect("reparse exported should succeed");
-    assert_eq!(tree.nodes.len(), reparsed.nodes.len());
+    assert_eq!(tree.count_lived_nodes(), reparsed.count_lived_nodes());
 }
 
 #[test]

@@ -777,17 +777,17 @@ fn test_mainline_single_branch() {
 #[test]
 fn test_node_count() {
     let mut record = GoRecord::default();
-    assert_eq!(record.node_count(), 1);
+    assert_eq!(record.tree.count_nodes(), 1);
 
     record
         .add_move(Move::new(Color::Black, Point::new(3, 3)))
         .unwrap();
-    assert_eq!(record.node_count(), 2);
+    assert_eq!(record.tree.count_nodes(), 2);
 
     record
         .add_move(Move::new(Color::White, Point::new(4, 3)))
         .unwrap();
-    assert_eq!(record.node_count(), 3);
+    assert_eq!(record.tree.count_nodes(), 3);
 }
 
 #[test]

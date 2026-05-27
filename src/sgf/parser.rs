@@ -117,10 +117,6 @@ impl SgfParser {
                     let props = self.parse_properties()?;
                     let parent = *parent_stack.last().unwrap();
                     let idx = self.tree.add_node(parent, props)?;
-
-                    if self.tree.get_root().is_none() {
-                        self.tree.root_index = Some(idx);
-                    }
                     *parent_stack.last_mut().unwrap() = Some(idx);
                 }
                 '(' => {

@@ -90,13 +90,13 @@ impl Node {
     /// 从节点提取着法信息
     ///
     /// 返回 (颜色, 位置)，pass 时位置为 None
-    pub fn to_move(&self, size: u8) -> Option<(Color, Option<Point>)> {
+    pub fn to_move(&self, board_size: u8) -> Option<(Color, Option<Point>)> {
         if let Some(v) = self.get(&Property::B) {
             if let Some(s) = v.first() {
                 let pt = if s.is_empty() {
                     None
                 } else {
-                    Point::from_sgf(s, size)
+                    Point::from_sgf(s, board_size)
                 };
                 return Some((Color::Black, pt));
             }
@@ -106,14 +106,13 @@ impl Node {
                 let pt = if s.is_empty() {
                     None
                 } else {
-                    Point::from_sgf(s, size)
+                    Point::from_sgf(s, board_size)
                 };
                 return Some((Color::White, pt));
             }
         }
         None
     }
-
 }
 
 /// 游戏树错误类型
@@ -150,9 +149,9 @@ impl std::error::Error for TreeError {}
 #[derive(Debug, Clone)]
 pub struct GameTree {
     /// 所有节点
-    pub nodes: Vec<Node>,
-    /// 根节点索引
-    pub root_index: Option<usize>,
+    nodes: Vec<Node>,
+    /// 根节点索引列表
+    pub root_indices: Vec<usize>,
 }
 
 impl GameTree {
@@ -160,8 +159,18 @@ impl GameTree {
     pub fn new() -> Self {
         Self {
             nodes: Vec::new(),
-            root_index: None,
+            root_indices: Vec::new(),
         }
+    }
+
+    /// 获取节点总数，不统计已标记删除的节点
+    pub fn count_lived_nodes(&self) -> usize {
+        self.nodes.iter().filter(|n| !n.deleted).count()
+    }
+
+    /// 获取节点总数
+    pub fn count_nodes(&self) -> usize {
+        self.nodes.len()
     }
 
     /// 添加新节点
@@ -179,6 +188,7 @@ impl GameTree {
                 return Err(TreeError::ParentNotFound(p));
             }
         }
+
         let idx = self.nodes.len();
         self.nodes.push(Node {
             data,
@@ -188,8 +198,8 @@ impl GameTree {
         });
         if let Some(p) = parent {
             self.nodes[p].children.push(idx);
-        } else if self.root_index.is_none() {
-            self.root_index = Some(idx);
+        } else {
+            self.root_indices.push(idx);
         }
         Ok(idx)
     }
@@ -197,6 +207,11 @@ impl GameTree {
     /// 获取指定索引的节点（不可变引用）
     pub fn get_node(&self, idx: usize) -> Option<&Node> {
         self.nodes.get(idx)
+    }
+
+    /// 获取所有节点（不可变引用）
+    pub fn get_nodes(&self) -> &Vec<Node> {
+        &self.nodes
     }
 
     /// 获取指定索引的节点（可变引用）
@@ -219,7 +234,12 @@ impl GameTree {
 
     /// 获取根节点索引
     pub fn get_root(&self) -> Option<usize> {
-        self.root_index
+        self.root_indices.first().copied()
+    }
+
+    /// 获取所有根节点索引
+    pub fn get_roots(&self) -> &[usize] {
+        &self.root_indices
     }
 
     /// 计算从根到指定节点的路径中着法数量
@@ -273,9 +293,7 @@ impl GameTree {
             }
             self.nodes[p].children.retain(|&c| c != idx);
         } else {
-            if Some(idx) == self.root_index {
-                self.root_index = None;
-            }
+            self.root_indices.retain(|&r| r != idx);
         }
 
         let mut stack = vec![idx];
@@ -299,7 +317,7 @@ impl GameTree {
     pub fn preorder_iter(&self) -> PreorderIter<'_> {
         PreorderIter {
             tree: self,
-            stack: self.root_index.map(|r| vec![r]).unwrap_or_default(),
+            stack: VecDeque::from(self.root_indices.clone()),
         }
     }
 
@@ -309,14 +327,7 @@ impl GameTree {
     pub fn bfs_iter(&self) -> BfsIter<'_> {
         BfsIter {
             tree: self,
-            queue: self
-                .root_index
-                .map(|r| {
-                    let mut q = VecDeque::new();
-                    q.push_back(r);
-                    q
-                })
-                .unwrap_or_default(),
+            queue: VecDeque::from(self.root_indices.clone()),
         }
     }
 }
@@ -332,7 +343,7 @@ impl From<HashMap<Property, Vec<String>>> for GameTree {
         let mut t = Self::new();
         let idx = t.nodes.len();
         t.nodes.push(Node::new(root_data));
-        t.root_index = Some(idx);
+        t.root_indices.push(idx);
         t
     }
 }
@@ -340,15 +351,15 @@ impl From<HashMap<Property, Vec<String>>> for GameTree {
 /// 前序遍历迭代器
 pub struct PreorderIter<'a> {
     tree: &'a GameTree,
-    stack: Vec<usize>,
+    stack: VecDeque<usize>,
 }
 
 impl<'a> Iterator for PreorderIter<'a> {
     type Item = usize;
     fn next(&mut self) -> Option<Self::Item> {
-        let idx = self.stack.pop()?;
+        let idx = self.stack.pop_front()?;
         for &c in self.tree.get_children(idx).iter().rev() {
-            self.stack.push(c);
+            self.stack.push_back(c);
         }
         Some(idx)
     }

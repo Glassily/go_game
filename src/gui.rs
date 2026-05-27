@@ -1057,7 +1057,7 @@ impl GoGui {
                     self.record.black_captures, self.record.white_captures
                 ));
                 ui.separator();
-                ui.label(format!("Nodes: {}", self.record.node_count()));
+                ui.label(format!("Nodes: {}", self.record.tree.count_lived_nodes()));
                 ui.separator();
                 ui.label(format!(
                     "Edit: {}",
