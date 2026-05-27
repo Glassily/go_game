@@ -122,10 +122,6 @@ pub enum TreeError {
     InvalidIndex(usize),
     /// 父节点不存在
     ParentNotFound(usize),
-    /// 子节点不存在
-    ChildNotFound(usize, usize),
-    /// 根节点已存在
-    RootAlreadyExists,
     /// 非法修改根节点
     InvalidRootChange,
 }
@@ -135,8 +131,6 @@ impl std::fmt::Display for TreeError {
         match self {
             TreeError::InvalidIndex(i) => write!(f, "Invalid index: {}", i),
             TreeError::ParentNotFound(p) => write!(f, "Parent not found: {}", p),
-            TreeError::ChildNotFound(p, c) => write!(f, "Child {} not under {}", c, p),
-            TreeError::RootAlreadyExists => write!(f, "Root already exists"),
             TreeError::InvalidRootChange => write!(f, "Cannot set non-root as root"),
         }
     }
@@ -232,8 +226,8 @@ impl GameTree {
             .unwrap_or(&[])
     }
 
-    /// 获取根节点索引
-    pub fn get_root(&self) -> Option<usize> {
+    /// 获取第一个根节点索引
+    pub fn get_first_root(&self) -> Option<usize> {
         self.root_indices.first().copied()
     }
 

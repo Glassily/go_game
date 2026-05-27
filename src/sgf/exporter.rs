@@ -27,11 +27,15 @@ impl<'a> SgfExporter<'a> {
 
     /// 写入 SGF 集合结构
     fn write_collection(&self, f: &mut String) -> std::fmt::Result {
-        f.push('(');
-        if let Some(root) = self.tree.get_root() {
+        let roots = self.tree.get_roots();
+        for (i, &root) in roots.iter().enumerate() {
+            if i > 0 {
+                f.push('\n');
+            }
+            f.push('(');
             self.write_node_sequence(root, f)?;
+            f.push(')');
         }
-        f.push(')');
         Ok(())
     }
 

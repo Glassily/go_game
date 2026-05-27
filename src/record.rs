@@ -58,6 +58,8 @@ pub struct GoRecord {
     pub tree: GameTree,
     /// 当前节点索引，None 表示在根节点之前
     current_idx: Option<usize>,
+    /// 当前树根节点索引
+    current_root: Option<usize>,
     /// 当前棋盘状态
     pub board: Board,
     /// 黑方提子数（白方被吃的子数）
@@ -102,11 +104,13 @@ impl GoRecord {
         root_data.insert(Property::KM, vec!["6.5".to_string()]);
 
         let tree = GameTree::from(root_data);
-        let current_idx = tree.get_root();
+        let current_idx = tree.get_roots().first().copied();
+        let current_root = current_idx;
 
         Self {
             tree,
             current_idx,
+            current_root,
             board: Board::new(size),
             black_captures: 0,
             white_captures: 0,
@@ -115,6 +119,11 @@ impl GoRecord {
             ko_point: None,
             next_to_move: Color::Black,
         }
+    }
+
+    /// 获取第一个根节点索引
+    fn get_first_root(&self) -> Option<usize> {
+        self.tree.get_roots().first().copied()
     }
 
     /// 创建指定让子数的对局（链式调用风格）
@@ -156,7 +165,7 @@ impl GoRecord {
             self.set_root_property(Property::KM, vec!["0.5".to_string()]);
         } else {
             self.board = Board::new(size);
-            if let Some(root) = self.tree.get_root() {
+            if let Some(root) = self.get_first_root() {
                 if let Some(node) = self.tree.get_node_mut(root) {
                     node.data.remove(&Property::HA);
                     node.data.remove(&Property::AB);
@@ -227,8 +236,7 @@ impl GoRecord {
 
     /// 获取让子数
     pub fn get_handicap(&self) -> u8 {
-        self.tree
-            .get_root()
+        self.get_current_root()
             .and_then(|idx| self.tree.get_node(idx))
             .and_then(|n| n.get_first(&Property::HA))
             .and_then(|s| s.parse().ok())
@@ -247,7 +255,14 @@ impl GoRecord {
     /// 移动到上一个节点（父节点）
     pub fn prev(&mut self) {
         if let Some(c) = self.current_idx {
-            self.current_idx = self.tree.get_parent(c);
+            let parent = self.tree.get_parent(c);
+            self.current_idx = parent;
+            if parent
+                .map(|p| self.tree.get_roots().contains(&p))
+                .unwrap_or(false)
+            {
+                self.current_root = parent;
+            }
             self.rebuild_board_to(self.current_idx);
         }
     }
@@ -260,7 +275,7 @@ impl GoRecord {
                 self.current_idx = Some(ch[0]);
                 self.rebuild_board_to(self.current_idx);
             }
-        } else if let Some(r) = self.tree.get_root() {
+        } else if let Some(r) = self.get_first_root() {
             self.current_idx = Some(r);
             self.rebuild_board_to(self.current_idx);
         }
@@ -268,13 +283,20 @@ impl GoRecord {
 
     /// 移动到第一个节点（主变体根节点）
     pub fn first(&mut self) {
-        self.current_idx = self.tree.get_root();
+        let root = self.get_first_root();
+        self.current_idx = root;
+        self.current_root = root;
         self.rebuild_board_to(self.current_idx);
+    }
+
+    /// 获取当前树根节点索引
+    pub fn get_current_root(&self) -> Option<usize> {
+        self.current_root
     }
 
     /// 移动到最后一个节点（主变体末端）
     pub fn last(&mut self) {
-        let mut cur = self.tree.get_root();
+        let mut cur = self.current_idx.or_else(|| self.get_first_root());
         while let Some(c) = cur {
             let ch = self.tree.get_children(c);
             if ch.is_empty() {
@@ -289,6 +311,9 @@ impl GoRecord {
     /// 移动到指定节点（按索引）
     pub fn go_to_index(&mut self, idx: usize) {
         self.current_idx = Some(idx);
+        if self.tree.get_roots().contains(&idx) {
+            self.current_root = Some(idx);
+        }
         self.rebuild_board_to(self.current_idx);
     }
 
@@ -304,18 +329,22 @@ impl GoRecord {
     /// # 错误
     /// - `TreeError::InvalidRootChange`：不能删除根节点
     pub fn delete_subtree(&mut self, idx: usize) -> Result<(), crate::GoError> {
-        if Some(idx) == self.tree.get_root() {
+        if self.tree.get_roots().contains(&idx) {
             return Err(crate::TreeError::InvalidRootChange.into());
         }
 
         let parent = self.tree.get_parent(idx);
         self.tree.remove_subtree(idx)?;
 
-        // 将当前位置移动到被删除节点的父节点
         if let Some(p) = parent {
             self.current_idx = Some(p);
+            if self.tree.get_roots().contains(&p) {
+                self.current_root = Some(p);
+            }
         } else {
-            self.current_idx = self.tree.get_root();
+            let root = self.get_first_root();
+            self.current_idx = root;
+            self.current_root = root;
         }
         self.rebuild_board_to(self.current_idx);
 
@@ -324,12 +353,12 @@ impl GoRecord {
 
     /// 检查指定节点是否为根节点
     pub fn is_root(&self, idx: usize) -> bool {
-        Some(idx) == self.tree.get_root()
+        self.tree.get_roots().contains(&idx)
     }
 
     /// 设置根节点属性
     pub fn set_root_property(&mut self, prop: Property, values: Vec<String>) {
-        if let Some(root) = self.tree.get_root() {
+        if let Some(root) = self.get_current_root() {
             if let Some(node) = self.tree.get_node_mut(root) {
                 node.set(prop, values);
             }
@@ -339,7 +368,7 @@ impl GoRecord {
     /// 获取主变体路径上的所有节点索引（按顺序）
     pub fn mainline(&self) -> Vec<usize> {
         let mut res = Vec::new();
-        let mut cur = self.tree.get_root();
+        let mut cur = self.get_current_root();
         while let Some(c) = cur {
             res.push(c);
             let ch = self.tree.get_children(c);
@@ -351,12 +380,26 @@ impl GoRecord {
         res
     }
 
+    /// 获取所有根节点索引
+    pub fn get_roots(&self) -> &[usize] {
+        self.tree.get_roots()
+    }
+
+    /// 切换到指定的根节点
+    pub fn switch_to_root(&mut self, root_idx: usize) {
+        if self.tree.get_roots().contains(&root_idx) {
+            self.current_root = Some(root_idx);
+            self.current_idx = Some(root_idx);
+            self.rebuild_board_to(self.current_idx);
+        }
+    }
+
     /// 获取当前节点的子节点着法列表（用于显示变体提示）
     ///
     /// 返回每个子节点的着法信息：(颜色, 位置)，pass 时位置为 None
     pub fn get_variation_moves(&self) -> Vec<(Color, Option<Point>)> {
         let mut moves = Vec::new();
-        let parent = self.current_idx.or(self.tree.get_root());
+        let parent = self.current_idx.or_else(|| self.get_first_root());
 
         if let Some(p) = parent {
             for &child in self.tree.get_children(p) {
@@ -494,7 +537,7 @@ impl GoRecord {
         let pt_str = mv.point.map(|p| p.to_sgf()).unwrap_or_default();
 
         // 检查是否已存在相同着法的子节点
-        let parent = self.current_idx.or(self.tree.get_root());
+        let parent = self.current_idx.or_else(|| self.get_first_root());
         if let Some(p) = parent {
             for &child in self.tree.get_children(p) {
                 if let Some(node) = self.tree.get_node(child) {
@@ -521,7 +564,7 @@ impl GoRecord {
 
         let mut map = HashMap::new();
         map.insert(prop, vec![pt_str]);
-        let parent = self.current_idx.or(self.tree.get_root());
+        let parent = self.current_idx.or_else(|| self.get_first_root());
         let idx = self.tree.add_node(parent, map).unwrap();
         self.current_idx = Some(idx);
         self.next_to_move = self.calculate_next_to_move();
@@ -594,7 +637,7 @@ impl GoRecord {
                     last_pl = Color::from_str(pl);
                 }
             }
-        } else if let Some(root) = self.tree.get_root() {
+        } else if let Some(root) = self.get_current_root() {
             if let Some(node) = self.tree.get_node(root) {
                 if has_move_or_setup(node, true) {
                     move_count += 1;
@@ -830,7 +873,7 @@ impl GoRecord {
     pub fn get_game_info(&self) -> GameInfo {
         let mut info = GameInfo::default();
 
-        if let Some(root) = self.tree.get_root() {
+        if let Some(root) = self.get_current_root() {
             let mut idx = root;
             while idx < self.tree.count_lived_nodes() {
                 if let Some(node) = self.tree.get_node(idx) {
@@ -905,7 +948,7 @@ impl GoRecord {
     /// 设置对局信息
     pub fn set_game_info(&mut self, info: &GameInfo) {
         self.push_snapshot();
-        if let Some(root) = self.tree.get_root() {
+        if let Some(root) = self.get_current_root() {
             if let Some(node) = self.tree.get_node_mut(root) {
                 set_info_field(node, Property::PB, &info.black);
                 set_info_field(node, Property::PW, &info.white);
@@ -935,7 +978,7 @@ impl GoRecord {
             self.board = Self::setup_board(self.board.size, handicap);
         } else {
             self.board = Board::new(self.board.size);
-            if let Some(root) = self.tree.get_root() {
+            if let Some(root) = self.get_first_root() {
                 if let Some(node) = self.tree.get_node_mut(root) {
                     node.data.remove(&Property::AB);
                 }
@@ -956,7 +999,9 @@ impl GoRecord {
         self.history.clear();
         self.future.clear();
         self.tree = tree;
-        self.current_idx = self.tree.get_root();
+        let root = self.tree.get_first_root();
+        self.current_idx = root;
+        self.current_root = root;
 
         if let Some(idx) = self.current_idx {
             if let Some(node) = self.tree.get_node(idx) {

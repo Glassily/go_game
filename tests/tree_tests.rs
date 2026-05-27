@@ -15,7 +15,7 @@ fn test_tree_add_and_iter() {
     let mut data = HashMap::new();
     data.insert(Property::SZ, vec!["9".into()]);
     let root = t.add_node(None, data).expect("add root");
-    assert_eq!(t.get_root(), Some(root));
+    assert_eq!(t.get_first_root(), Some(root));
 
     let mut d2 = HashMap::new();
     d2.insert(Property::B, vec!["aa".into()]);
@@ -58,7 +58,7 @@ fn test_multiple_roots() {
     let mut data1 = HashMap::new();
     data1.insert(Property::SZ, vec!["9".into()]);
     let root1 = t.add_node(None, data1).expect("add first root");
-    assert_eq!(t.get_root(), Some(root1));
+    assert_eq!(t.get_first_root(), Some(root1));
 
     let mut data2 = HashMap::new();
     data2.insert(Property::SZ, vec!["13".into()]);
@@ -106,7 +106,7 @@ fn test_root_with_children_and_multiple_roots() {
         .add_node(Some(root2), child2_data)
         .expect("add child to root2");
 
-    let mut preorder: Vec<usize> = t.preorder_iter().collect();
+    let preorder: Vec<usize> = t.preorder_iter().collect();
     assert_eq!(preorder.len(), 4);
     assert!(preorder.contains(&root1));
     assert!(preorder.contains(&root2));

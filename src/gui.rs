@@ -167,6 +167,10 @@ pub struct GoGui {
     show_mark_panel: bool,
     /// 落子次序偏移（0=正常，1=白先行）
     move_order_offset: i8,
+    /// 是否显示树选择对话框
+    show_tree_selector: bool,
+    /// 棋盘是否禁用（对话框弹出时禁用）
+    board_disabled: bool,
     /// 是否处于摆子模式
     placing_mode: bool,
     /// 摆子的颜色
@@ -232,6 +236,8 @@ impl GoGui {
             move_order_offset: 0,
             placing_mode: false,
             placing_color: Color::Black,
+            show_tree_selector: false,
+            board_disabled: false,
         }
     }
 
@@ -249,6 +255,19 @@ impl GoGui {
 impl eframe::App for GoGui {
     /// UI 主循环，处理输入和渲染
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // 只有当没有任何对话框打开时才重置棋盘禁用状态
+        let any_dialog_open = self.show_context_window
+            || self.show_tree_context_menu
+            || self.show_delete_confirm
+            || self.show_info_window
+            || self.show_error_window
+            || self.show_illegal_move_popup
+            || self.show_new_game_dialog
+            || self.show_tree_selector;
+        if !any_dialog_open {
+            self.board_disabled = false;
+        }
+
         ui.input(|input| {
             // 键盘快捷键处理
             if input.key_pressed(egui::Key::ArrowLeft) {
@@ -283,20 +302,22 @@ impl eframe::App for GoGui {
             }
 
             // 鼠标滚轮沿主线下前进/后退（滚轮每格走一步，每格约36度）
-            // 只在鼠标位于棋盘区域内时响应滚轮
-            if let Some(hover_pos) = input.pointer.hover_pos() {
-                if self.board_rect.contains(hover_pos) {
-                    self.scroll_accumulator += input.smooth_scroll_delta.y;
-                    if self.scroll_accumulator >= 36.0 {
-                        self.record.next();
-                        self.scroll_to_node = self.record.current_index();
-                        self.scroll_accumulator = 0.0;
-                        self.sync_comment_edit();
-                    } else if self.scroll_accumulator <= -36.0 {
-                        self.record.prev();
-                        self.scroll_to_node = self.record.current_index();
-                        self.scroll_accumulator = 0.0;
-                        self.sync_comment_edit();
+            // 只在鼠标位于棋盘区域内时响应滚轮，且对话框未弹出
+            if !self.board_disabled {
+                if let Some(hover_pos) = input.pointer.hover_pos() {
+                    if self.board_rect.contains(hover_pos) {
+                        self.scroll_accumulator += input.smooth_scroll_delta.y;
+                        if self.scroll_accumulator >= 36.0 {
+                            self.record.next();
+                            self.scroll_to_node = self.record.current_index();
+                            self.scroll_accumulator = 0.0;
+                            self.sync_comment_edit();
+                        } else if self.scroll_accumulator <= -36.0 {
+                            self.record.prev();
+                            self.scroll_to_node = self.record.current_index();
+                            self.scroll_accumulator = 0.0;
+                            self.sync_comment_edit();
+                        }
                     }
                 }
             }
@@ -312,6 +333,7 @@ impl eframe::App for GoGui {
         self.tree_context_menu(ui);
         self.delete_confirm_dialog(ui);
         self.new_game_dialog(ui);
+        self.tree_selector_dialog(ui);
     }
 }
 
@@ -329,6 +351,22 @@ impl GoGui {
 
             // 导航按钮行
             ui.horizontal(|ui| {
+                let tree_count = self.record.get_roots().len();
+                let current_root_idx = self
+                    .record
+                    .get_current_root()
+                    .and_then(|r| self.record.get_roots().iter().position(|&x| x == r))
+                    .map(|i| i + 1)
+                    .unwrap_or(1);
+                let tree_label = if tree_count > 1 {
+                    format!("Tree {}/{}", current_root_idx, tree_count)
+                } else {
+                    "Tree".to_string()
+                };
+                if ui.button(tree_label).clicked() {
+                    self.show_tree_selector = true;
+                }
+
                 let in_special_mode = self.marking_mode || self.placing_mode;
                 if ui.button("|<").clicked() && !in_special_mode {
                     self.record.first();
@@ -642,7 +680,7 @@ impl GoGui {
                         );
 
                         // 左键点击处理
-                        if response.clicked() && !self.show_context_window {
+                        if response.clicked() && !self.show_context_window && !self.board_disabled {
                             if let Some(pos) = response.interact_pointer_pos() {
                                 if let Some(pt) =
                                     screen_pos_to_point(board_rect, pos, self.record.board_size())
@@ -692,7 +730,10 @@ impl GoGui {
                         }
 
                         // 右键点击显示上下文菜单
-                        if response.secondary_clicked() && !self.show_context_window {
+                        if response.secondary_clicked()
+                            && !self.show_context_window
+                            && !self.board_disabled
+                        {
                             if let Some(pos) = response.interact_pointer_pos() {
                                 if let Some(pt) =
                                     screen_pos_to_point(board_rect, pos, self.record.board_size())
@@ -772,7 +813,7 @@ impl GoGui {
                                 assign_cols(tree, c, col_map, next_col, this_col);
                             }
                         }
-                        if let Some(root) = self.record.tree.get_root() {
+                        if let Some(root) = self.record.get_current_root() {
                             assign_cols(&self.record.tree, root, &mut col_map, &mut next_col, 0);
                         }
 
@@ -963,7 +1004,7 @@ impl GoGui {
                     &self.record.get_marks(),
                 );
 
-                if response.clicked() && !self.show_context_window {
+                if response.clicked() && !self.show_context_window && !self.board_disabled {
                     if let Some(pos) = response.interact_pointer_pos() {
                         if let Some(pt) =
                             screen_pos_to_point(board_rect, pos, self.record.board_size())
@@ -1108,6 +1149,8 @@ impl GoGui {
         if !self.show_info_window {
             return;
         }
+
+        self.board_disabled = true;
 
         dialog_window("Game Info")
             .resizable(true)
@@ -1336,7 +1379,10 @@ impl GoGui {
             ui.add_space(SECTION_SPACING);
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    styled_button(ui, "OK", true);
+                    if styled_button(ui, "OK", true).clicked() {
+                        self.show_error_window = false;
+                        self.error_message = String::new();
+                    }
                 });
             });
             ui.add_space(SPACING);
@@ -1348,6 +1394,8 @@ impl GoGui {
         if !self.show_illegal_move_popup {
             return;
         }
+
+        self.board_disabled = true;
 
         dialog_window("Illegal Move")
             .resizable(false)
@@ -1494,6 +1542,8 @@ impl GoGui {
             return;
         }
 
+        self.board_disabled = true;
+
         let mut close_dialog = false;
 
         dialog_window("Confirm Delete")
@@ -1539,6 +1589,8 @@ impl GoGui {
         if !self.show_new_game_dialog {
             return;
         }
+
+        self.board_disabled = true;
 
         let mut close_dialog = false;
 
@@ -1673,6 +1725,47 @@ impl GoGui {
         if close_dialog {
             self.show_new_game_dialog = false;
         }
+    }
+
+    /// 树选择对话框
+    fn tree_selector_dialog(&mut self, ui: &mut egui::Ui) {
+        if !self.show_tree_selector {
+            return;
+        }
+
+        self.board_disabled = true;
+
+        let roots: Vec<usize> = self.record.get_roots().to_vec();
+        let current_root = self.record.get_current_root();
+
+        dialog_window("Select Tree")
+            .resizable(false)
+            .show(ui.ctx(), |ui| {
+                ui.set_width(280.0);
+                ui.add_space(SPACING);
+
+                section_label(ui, "Choose a tree to load:");
+                ui.add_space(8.0);
+
+                for (i, &root_idx) in roots.iter().enumerate() {
+                    let is_current = Some(root_idx) == current_root;
+                    let label = format!("Tree {}", i + 1);
+
+                    if ui.selectable_label(is_current, &label).clicked() {
+                        self.record.switch_to_root(root_idx);
+                        self.scroll_to_node = self.record.current_index();
+                        self.sync_comment_edit();
+                        self.show_tree_selector = false;
+                    }
+                }
+
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.show_tree_selector = false;
+                    }
+                });
+            });
     }
 }
 

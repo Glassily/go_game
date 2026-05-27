@@ -93,13 +93,18 @@ impl SgfParser {
         self.parse_game_tree(&mut parent_stack)?;
         self.expect(')')?;
 
-        while self.pos < self.input.len() && self.input[self.pos] == '(' {
+        loop {
+            self.skip_ws();
+            if self.pos >= self.input.len() {
+                break;
+            }
+            if self.input[self.pos] != '(' {
+                return Err(ParseError::InvalidChar(self.input[self.pos], self.pos));
+            }
             self.pos += 1;
             let mut new_stack = vec![None];
             self.parse_game_tree(&mut new_stack)?;
-            if self.pos < self.input.len() && self.input[self.pos] == ')' {
-                self.pos += 1;
-            }
+            self.expect(')')?;
         }
         Ok(())
     }

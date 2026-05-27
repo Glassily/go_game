@@ -16,7 +16,7 @@ fn test_record_creation_with_different_sizes() {
         let record = GoRecord::new(size);
         assert_eq!(record.board_size(), size);
         assert_eq!(record.board.size, size);
-        assert!(record.tree.get_root().is_some());
+        assert!(record.tree.get_first_root().is_some());
     }
 }
 
@@ -29,7 +29,7 @@ fn test_default_record_is_19x19() {
 #[test]
 fn test_record_root_properties() {
     let record = GoRecord::new(13);
-    let root_idx = record.tree.get_root().unwrap();
+    let root_idx = record.tree.get_first_root().unwrap();
     let root = record.tree.get_node(root_idx).unwrap();
 
     assert_eq!(root.get_first(&Property::GM), Some(&"1".to_string()));
@@ -316,7 +316,7 @@ fn test_go_to() {
         .add_move(Move::new(Color::White, Point::new(4, 3)))
         .unwrap();
 
-    let root_idx = record.tree.get_root().unwrap();
+    let root_idx = record.tree.get_first_root().unwrap();
     let children = record.tree.get_children(root_idx);
     record.go_to_index(children[0]);
 
@@ -794,7 +794,7 @@ fn test_node_count() {
 fn test_node_depth() {
     let mut record = GoRecord::default();
 
-    let root_idx = record.tree.get_root().unwrap();
+    let root_idx = record.tree.get_first_root().unwrap();
     assert_eq!(record.node_depth(root_idx), 0);
 
     record
@@ -814,7 +814,7 @@ fn test_node_depth() {
 fn test_get_node_info() {
     let mut record = GoRecord::default();
 
-    let root_idx = record.tree.get_root().unwrap();
+    let root_idx = record.tree.get_first_root().unwrap();
     let info = record.get_node_info(root_idx).unwrap();
     assert_eq!(info.kind, 0);
 

@@ -107,21 +107,29 @@ impl SgfValidator {
     /// 检查棋盘大小、着法顺序、劫规则等
     pub fn validate(&self, tree: &GameTree) -> ValidationResult {
         let mut result = ValidationResult::default();
-        let root_idx = match tree.get_root() {
-            Some(idx) => idx,
-            None => {
-                result.errors.push(ValidationError::EmptyTree);
-                return result;
-            }
-        };
+        let roots = tree.get_roots();
 
-        if self.strict {
-            self.validate_root_strict(tree, root_idx, &mut result);
+        if roots.is_empty() {
+            result.errors.push(ValidationError::EmptyTree);
+            return result;
         }
 
-        let (board_size, handicap) = match self.parse_root_metadata(tree, root_idx, &mut result) {
+        for &root_idx in roots {
+            self.validate_tree(tree, root_idx, &mut result);
+        }
+
+        result
+    }
+
+    /// 验证单个游戏树
+    fn validate_tree(&self, tree: &GameTree, root_idx: usize, result: &mut ValidationResult) {
+        if self.strict {
+            self.validate_root_strict(tree, root_idx, result);
+        }
+
+        let (board_size, handicap) = match self.parse_root_metadata(tree, root_idx, result) {
             Ok(v) => v,
-            Err(_) => return result,
+            Err(_) => return,
         };
 
         let initial_board = Board::new(board_size);
@@ -155,9 +163,8 @@ impl SgfValidator {
             initial_next_turn,
             None,
             false,
-            &mut result,
+            result,
         );
-        result
     }
 
     /// 严格模式下验证根节点

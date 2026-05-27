@@ -20,7 +20,7 @@ use go_game::{Property, export, parse, validate, validate_with_strict};
 fn test_parse_minimal_sgf() {
     let sgf = "(;FF[4]SZ[9])";
     let tree = parse(sgf).expect("parse should succeed");
-    assert!(tree.get_root().is_some());
+    assert!(tree.get_first_root().is_some());
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn test_parse_basic_properties() {
     let sgf = "(;FF[4]SZ[9]KM[5.5];B[aa];W[bb])";
     let tree = parse(sgf).expect("parse should succeed");
 
-    let root = tree.get_root().expect("root exists");
+    let root = tree.get_first_root().expect("root exists");
     let node = tree.get_node(root).expect("root node");
 
     assert_eq!(node.get_first(&Property::SZ).map(|s| s.as_str()), Some("9"));
@@ -50,7 +50,7 @@ fn test_parse_multi_value_properties() {
     let sgf = "(;FF[4]SZ[9]AB[aa][bb][cc])";
     let tree = parse(sgf).expect("parse should succeed");
 
-    let root = tree.get_root().unwrap();
+    let root = tree.get_first_root().unwrap();
     let node = tree.get_node(root).unwrap();
 
     let ab_vals = node.get(&Property::AB).unwrap();
@@ -82,7 +82,7 @@ fn test_parse_simple_variations() {
     let sgf = "(;FF[4]SZ[9];B[aa](;W[bb])(;W[cc]))";
     let tree = parse(sgf).expect("parse should succeed");
 
-    let root = tree.get_root().unwrap();
+    let root = tree.get_first_root().unwrap();
     let root_children = tree.get_children(root);
 
     assert_eq!(root_children.len(), 1);
@@ -106,7 +106,7 @@ fn test_parse_variation_in_main_line() {
     let sgf = "(;FF[4]SZ[9];B[aa];W[bb](;B[cc])(;B[dd]))";
     let tree = parse(sgf).expect("parse should succeed");
 
-    let root = tree.get_root().unwrap();
+    let root = tree.get_first_root().unwrap();
     let root_children = tree.get_children(root);
 
     assert_eq!(root_children.len(), 1);
@@ -142,7 +142,7 @@ fn test_parse_multiple_variations() {
     let sgf = "(;FF[4]SZ[9];B[aa](;W[bb];B[cc])(;W[dd])(;B[ee];W[ff]))";
     let tree = parse(sgf).expect("parse should succeed");
 
-    let b_node = tree.get_children(tree.get_root().unwrap())[0];
+    let b_node = tree.get_children(tree.get_first_root().unwrap())[0];
     let variations = tree.get_children(b_node);
 
     assert_eq!(variations.len(), 3);
@@ -165,7 +165,7 @@ fn test_parse_nested_variations() {
     let sgf = "(;FF[4]SZ[9];B[aa](;W[bb](;B[cc]))(;W[dd];B[ee](;W[ff])))";
     let tree = parse(sgf).expect("parse should succeed");
 
-    let b_node = tree.get_children(tree.get_root().unwrap())[0];
+    let b_node = tree.get_children(tree.get_first_root().unwrap())[0];
     let variations = tree.get_children(b_node);
 
     assert_eq!(variations.len(), 2);
@@ -183,7 +183,7 @@ fn test_parse_deep_nesting() {
     let sgf = "(;FF[4]SZ[9];B[aa](;W[bb](;B[cc](;W[dd](;B[ee])(;B[ff])))(;W[gg]))(;W[hh]))";
     let tree = parse(sgf).expect("parse should succeed");
 
-    let b_node = tree.get_children(tree.get_root().unwrap())[0];
+    let b_node = tree.get_children(tree.get_first_root().unwrap())[0];
     let level1 = tree.get_children(b_node);
 
     assert_eq!(level1.len(), 2);
@@ -194,7 +194,7 @@ fn test_parse_setup_with_variations() {
     let sgf = "(;FF[4]SZ[9]AB[aa][bb]AW[cc];B[dd](;W[ee];B[ff])(;W[gg]))";
     let tree = parse(sgf).expect("parse should succeed");
 
-    let root = tree.get_root().unwrap();
+    let root = tree.get_first_root().unwrap();
     let root_node = tree.get_node(root).unwrap();
 
     assert!(root_node.contains(Property::AB));
@@ -206,7 +206,7 @@ fn test_parse_meta_properties() {
     let sgf = "(;FF[4]SZ[9]KM[6.5]RU[Japanese]PW[Black]PB[White])";
     let tree = parse(sgf).expect("parse should succeed");
 
-    let root = tree.get_root().unwrap();
+    let root = tree.get_first_root().unwrap();
     let node = tree.get_node(root).unwrap();
 
     assert_eq!(
@@ -232,7 +232,7 @@ fn test_parse_comment_in_variation() {
     let sgf = "(;FF[4]SZ[9];B[aa](;W[bb]C[comment in var1])(;W[cc]C[comment in var2]))";
     let tree = parse(sgf).expect("parse should succeed");
 
-    let b_node = tree.get_children(tree.get_root().unwrap())[0];
+    let b_node = tree.get_children(tree.get_first_root().unwrap())[0];
     let variations = tree.get_children(b_node);
 
     assert_eq!(variations.len(), 2);
@@ -290,14 +290,14 @@ fn test_complex_sgf_roundtrip_and_validate() {
     let sgf = "(;FF[4]SZ[9]KM[6.5]AB[aa][ii]C[Root comment];W[cc];B[dd](;B[ee]C[var1];W[ff])(;B[gg]C[var2];W[hh]))";
 
     let tree = parse(sgf).expect("parse complex sgf");
-    let root = tree.get_root().expect("root exists");
+    let root = tree.get_first_root().expect("root exists");
     let root_node = tree.get_node(root).unwrap();
     assert!(root_node.contains(Property::AB));
     assert!(root_node.contains(Property::C));
 
     let exported = export(&tree).unwrap();
     let reparsed = parse(&exported).expect("reparse exported sgf");
-    assert!(reparsed.get_root().is_some());
+    assert!(reparsed.get_first_root().is_some());
 
     let _vr = validate(&tree);
 }
@@ -309,8 +309,8 @@ fn test_export_preserves_variation_structure() {
     let exported = export(&tree).unwrap();
     let reparsed = parse(&exported).unwrap();
 
-    let root_idx = tree.get_root().unwrap();
-    let re_root_idx = reparsed.get_root().unwrap();
+    let root_idx = tree.get_first_root().unwrap();
+    let re_root_idx = reparsed.get_first_root().unwrap();
 
     let tree_variations = tree.get_children(root_idx);
     let reparsed_variations = reparsed.get_children(re_root_idx);
@@ -322,7 +322,7 @@ fn test_export_preserves_variation_structure() {
 fn test_ae_and_aw_setup_behavior() {
     let sgf = "(;FF[4]SZ[9]AB[aa][bb]AE[aa]AW[cc];B[dd])";
     let tree = parse(sgf).expect("parse ae/aw");
-    let root = tree.get_root().unwrap();
+    let root = tree.get_first_root().unwrap();
     let node = tree.get_node(root).unwrap();
     assert!(node.contains(Property::AB));
     assert!(node.contains(Property::AE));
@@ -340,9 +340,9 @@ fn test_escape_sequence_edge_cases() {
 fn test_escape_chars_in_export() {
     let sgf = r#"(;FF[4]SZ[9]C[backslash:\\ and bracket:\]])"#;
     let tree = parse(sgf).unwrap();
-    assert!(tree.get_root().is_some());
+    assert!(tree.get_first_root().is_some());
 
-    let root_idx = tree.get_root().unwrap();
+    let root_idx = tree.get_first_root().unwrap();
     let node = tree.get_node(root_idx).unwrap();
     let comment = node.get_first(&Property::C).unwrap();
     assert!(comment.contains("\\"));
@@ -726,11 +726,112 @@ fn test_large_board_coordinate_handling() {
 
 #[test]
 fn test_multiple_trees_in_collection() {
-    let sgf = "(;SZ[9];B[aa])(;SZ[9];W[bb])";
+    let sgf = "(;FF[4]SZ[9];B[aa])(;FF[4]SZ[9];W[bb])";
     let result = parse(sgf);
     assert!(result.is_ok());
     let tree = result.unwrap();
-    assert!(tree.get_root().is_some());
+
+    let roots = tree.get_roots();
+    assert_eq!(roots.len(), 2, "should have 2 root nodes");
+
+    let root1 = roots[0];
+    let root2 = roots[1];
+
+    assert!(
+        tree.get_node(root1)
+            .unwrap()
+            .contains(go_game::Property::SZ)
+    );
+    assert!(
+        tree.get_node(root2)
+            .unwrap()
+            .contains(go_game::Property::SZ)
+    );
+
+    let children1 = tree.get_children(root1);
+    let children2 = tree.get_children(root2);
+    assert_eq!(children1.len(), 1);
+    assert_eq!(children2.len(), 1);
+
+    let child1 = children1[0];
+    let child2 = children2[0];
+    assert!(
+        tree.get_node(child1)
+            .unwrap()
+            .contains(go_game::Property::B)
+    );
+    assert!(
+        tree.get_node(child2)
+            .unwrap()
+            .contains(go_game::Property::W)
+    );
+
+    let preorder: Vec<_> = tree.preorder_iter().collect();
+    assert_eq!(
+        preorder.len(),
+        4,
+        "should have 4 total nodes (2 roots + 2 children)"
+    );
+}
+
+#[test]
+fn test_export_multiple_trees_roundtrip() {
+    let sgf = "(;FF[4]SZ[9];B[aa])(;FF[4]SZ[9];W[bb])";
+    let tree = parse(sgf).expect("parse should succeed");
+    let roots = tree.get_roots();
+    assert_eq!(roots.len(), 2, "should have 2 roots before export");
+
+    let exported = export(&tree).expect("export should succeed");
+
+    assert_eq!(
+        exported.matches('(').count(),
+        2,
+        "export should contain 2 trees"
+    );
+
+    let reparsed = parse(&exported).expect("reparse exported should succeed");
+    let reparsed_roots = reparsed.get_roots();
+    assert_eq!(
+        reparsed_roots.len(),
+        2,
+        "should have 2 roots after roundtrip"
+    );
+
+    assert_eq!(tree.count_lived_nodes(), reparsed.count_lived_nodes());
+}
+
+#[test]
+fn test_validate_multiple_trees() {
+    let sgf = "(;FF[4]SZ[9];B[aa])(;FF[4]SZ[9];B[bb])";
+    let tree = parse(sgf).expect("parse should succeed");
+
+    let result = validate(&tree);
+    assert!(
+        result.is_valid(),
+        "validation should pass: {:?}",
+        result.errors
+    );
+}
+
+#[test]
+fn test_parse_multiple_trees_with_whitespace() {
+    let sgf = "(;FF[4]SZ[9];B[aa])\n(;FF[4]SZ[9];B[bb])";
+    let tree = parse(sgf).expect("parse should succeed with newline between trees");
+    assert_eq!(tree.get_roots().len(), 2);
+}
+
+#[test]
+fn test_parse_multiple_trees_with_carriage_return() {
+    let sgf = "(;FF[4]SZ[9];B[aa])\r\n(;FF[4]SZ[9];B[bb])";
+    let tree = parse(sgf).expect("parse should succeed with CRLF between trees");
+    assert_eq!(tree.get_roots().len(), 2);
+}
+
+#[test]
+fn test_parse_multiple_trees_with_spaces() {
+    let sgf = "(;FF[4]SZ[9];B[aa])  (;FF[4]SZ[9];B[bb])";
+    let tree = parse(sgf).expect("parse should succeed with spaces between trees");
+    assert_eq!(tree.get_roots().len(), 2);
 }
 
 // ============================================================================
