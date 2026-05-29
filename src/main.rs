@@ -1,23 +1,3 @@
-//! # Go Game - SGF 编辑器
-//!
-//! 基于 [egui](https://github.com/emilk/egui) 的围棋棋谱编辑器。
-//!
-//! # 功能特性
-//! - **SGF 文件读写**：支持加载和保存围棋棋谱文件
-//! - **棋盘操作**：落子、吃子、劫规则自动处理
-//! - **编辑模式**：开启/关闭编辑，控制是否允许修改棋谱
-//! - **让子棋**：支持 2-9 子让子棋设置
-//! - **摆子模式**：自由放置棋子，不受规则限制
-//! - **标记系统**：圆、三角、方框、叉号、字母标签
-//! - **游戏树导航**：查看和管理变体分支
-//! - **评论系统**：为节点添加和编辑注释
-//!
-//! # 快捷键
-//! - `Ctrl+Z`：撤销
-//! - `Ctrl+Shift+Z`：重做
-//! - `←/→`：沿主变体前进/后退
-//! - `Home/End`：跳转到开始/结束
-
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::NativeOptions;
 use eframe::egui::{Context, FontData, FontDefinitions};

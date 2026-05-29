@@ -1,11 +1,11 @@
 [package]
 name = "go_game"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 
 [dependencies]
 chardetng = "1.0.0"
-eframe = "0.34.2"
-egui = "0.34.2"
+eframe = "0.34.3"
+egui = "0.34.3"
 encoding_rs = "0.8.35"
 rfd = "0.17.2"

@@ -1,0 +1,97 @@
+name: Create Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (e.g., v1.2.3)'
+        required: false
+
+jobs:
+  create_release:
+    name: Create release
+    runs-on: ubuntu-latest
+    outputs:
+      upload_url: ${{ steps.create_release.outputs.upload_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create GitHub Release
+        id: create_release
+        uses: actions/create-release@v1
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+          release_name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+          body: |
+            自动发布由 workflow 创建的发布说明。
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build:
+    name: Build and upload artifacts
+    needs: create_release
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Build (release)
+        run: cargo build --release
+
+      - name: Package (non-windows)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p dist
+          BIN=target/release/go_game
+          if [ ! -f "$BIN" ]; then echo "binary not found: $BIN"; exit 1; fi
+          cp "$BIN" dist/go_game
+          tar -czf dist/go_game-${RELEASE_TAG}-${{ matrix.os }}.tar.gz -C dist go_game
+
+      - name: Package (windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $bin = 'target\release\go_game.exe'
+          if (!(Test-Path $bin)) { Write-Error "binary not found: $bin"; exit 1 }
+          Copy-Item $bin 'dist\go_game.exe' -Force
+          Compress-Archive -Path 'dist\go_game.exe' -DestinationPath "dist\go_game-${env:RELEASE_TAG}-${{ matrix.os }}.zip" -Force
+
+      - name: Upload asset (non-windows)
+        if: runner.os != 'Windows'
+        uses: actions/upload-release-asset@v1
+        with:
+          upload_url: ${{ needs.create_release.outputs.upload_url }}
+          asset_path: dist/go_game-${{ env.RELEASE_TAG }}-${{ matrix.os }}.tar.gz
+          asset_name: go_game-${{ env.RELEASE_TAG }}-${{ matrix.os }}.tar.gz
+          asset_content_type: application/gzip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload asset (windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-release-asset@v1
+        with:
+          upload_url: ${{ needs.create_release.outputs.upload_url }}
+          asset_path: dist/go_game-${{ env.RELEASE_TAG }}-${{ matrix.os }}.zip
+          asset_name: go_game-${{ env.RELEASE_TAG }}-${{ matrix.os }}.zip
+          asset_content_type: application/zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
