@@ -41,6 +41,17 @@ pub enum StoneMark {
     Letter(usize),
 }
 
+/// 可撤销操作保存的完整位置状态。
+///
+/// 棋盘、提子数和劫点可以由树与当前节点重新推导，但当前根必须随快照
+/// 一起保存，否则跨树撤销后节点和根会失配。
+#[derive(Clone)]
+struct RecordSnapshot {
+    tree: GameTree,
+    current_idx: Option<usize>,
+    current_root: Option<usize>,
+}
+
 // ============================================================================
 // GoRecord：对局记录核心结构
 // ============================================================================
@@ -66,10 +77,10 @@ pub struct GoRecord {
     pub black_captures: usize,
     /// 白方提子数（黑方被吃的子数）
     pub white_captures: usize,
-    /// 撤销历史栈，每项保存 (树快照, 节点索引)
-    history: Vec<(GameTree, Option<usize>)>,
+    /// 撤销历史栈
+    history: Vec<RecordSnapshot>,
     /// 重做历史栈
-    future: Vec<(GameTree, Option<usize>)>,
+    future: Vec<RecordSnapshot>,
     /// 当前劫点位置（用于防止即时劫）
     ko_point: Option<Point>,
     /// 当前下一步该谁走
@@ -124,6 +135,40 @@ impl GoRecord {
     /// 获取第一个根节点索引
     fn get_first_root(&self) -> Option<usize> {
         self.tree.get_roots().first().copied()
+    }
+
+    /// 查找节点所属且仍存活的主树根。
+    fn node_root(&self, idx: usize) -> Option<usize> {
+        let node = self.tree.get_node(idx)?;
+        if node.deleted {
+            return None;
+        }
+        let mut cur = idx;
+        while let Some(parent) = self.tree.get_parent(cur) {
+            cur = parent;
+        }
+        self.is_root(cur).then_some(cur)
+    }
+
+    /// 解析某个根声明的方形棋盘尺寸；无法使用时返回 `None`。
+    fn root_board_size(&self, root_idx: usize) -> Option<u8> {
+        let raw = self.tree.get_node(root_idx)?.get_first(&Property::SZ)?;
+        let size = raw.split(':').next().unwrap_or(raw);
+        size.parse::<u8>()
+            .ok()
+            .filter(|size| (2..=25).contains(size))
+    }
+
+    /// 当前树是否有任何着法节点。
+    fn current_tree_has_moves(&self) -> bool {
+        let Some(root) = self.get_current_root() else {
+            return false;
+        };
+        self.tree
+            .get_nodes()
+            .iter()
+            .enumerate()
+            .any(|(idx, node)| !node.deleted && node.has_move() && self.is_node_in_tree(root, idx))
     }
 
     /// 创建指定让子数的对局（链式调用风格）
@@ -255,14 +300,7 @@ impl GoRecord {
     /// 移动到上一个节点（父节点）
     pub fn prev(&mut self) {
         if let Some(c) = self.current_idx {
-            let parent = self.tree.get_parent(c);
-            self.current_idx = parent;
-            if parent
-                .map(|p| self.tree.get_roots().contains(&p))
-                .unwrap_or(false)
-            {
-                self.current_root = parent;
-            }
+            self.current_idx = self.tree.get_parent(c);
             self.rebuild_board_to(self.current_idx);
         }
     }
@@ -270,12 +308,11 @@ impl GoRecord {
     /// 移动到下一个节点（主变体分支）
     pub fn next(&mut self) {
         if let Some(c) = self.current_idx {
-            let ch = self.tree.get_children(c);
-            if !ch.is_empty() {
-                self.current_idx = Some(ch[0]);
+            if let Some(&child) = self.tree.get_children(c).first() {
+                self.current_idx = Some(child);
                 self.rebuild_board_to(self.current_idx);
             }
-        } else if let Some(r) = self.get_first_root() {
+        } else if let Some(r) = self.get_current_root().or_else(|| self.get_first_root()) {
             self.current_idx = Some(r);
             self.rebuild_board_to(self.current_idx);
         }
@@ -296,13 +333,15 @@ impl GoRecord {
 
     /// 移动到最后一个节点（主变体末端）
     pub fn last(&mut self) {
-        let mut cur = self.current_idx.or_else(|| self.get_first_root());
+        let mut cur = self
+            .current_idx
+            .or(self.get_current_root())
+            .or_else(|| self.get_first_root());
         while let Some(c) = cur {
-            let ch = self.tree.get_children(c);
-            if ch.is_empty() {
+            let Some(&child) = self.tree.get_children(c).first() else {
                 break;
-            }
-            cur = Some(ch[0]);
+            };
+            cur = Some(child);
         }
         self.current_idx = cur;
         self.rebuild_board_to(self.current_idx);
@@ -310,11 +349,11 @@ impl GoRecord {
 
     /// 移动到指定节点（按索引）
     pub fn go_to_index(&mut self, idx: usize) {
-        self.current_idx = Some(idx);
-        if self.tree.get_roots().contains(&idx) {
-            self.current_root = Some(idx);
+        if let Some(root) = self.node_root(idx) {
+            self.current_root = Some(root);
+            self.current_idx = Some(idx);
+            self.rebuild_board_to(self.current_idx);
         }
-        self.rebuild_board_to(self.current_idx);
     }
 
     // ========================================================================
@@ -329,22 +368,33 @@ impl GoRecord {
     /// # 错误
     /// - `TreeError::InvalidRootChange`：不能删除根节点
     pub fn delete_subtree(&mut self, idx: usize) -> Result<(), crate::GoError> {
-        if self.tree.get_roots().contains(&idx) {
+        if self.is_root(idx) {
             return Err(crate::TreeError::InvalidRootChange.into());
+        }
+        if self
+            .tree
+            .get_node(idx)
+            .map(|node| node.deleted)
+            .unwrap_or(true)
+        {
+            return Err(crate::TreeError::InvalidIndex(idx).into());
         }
 
         let parent = self.tree.get_parent(idx);
-        self.tree.remove_subtree(idx)?;
-
-        if let Some(p) = parent {
-            self.current_idx = Some(p);
-            if self.tree.get_roots().contains(&p) {
-                self.current_root = Some(p);
+        let mut near = self.current_idx;
+        let mut current_in_subtree = false;
+        while let Some(node_idx) = near {
+            if node_idx == idx {
+                current_in_subtree = true;
+                break;
             }
-        } else {
-            let root = self.get_first_root();
-            self.current_idx = root;
-            self.current_root = root;
+            near = self.tree.get_parent(node_idx);
+        }
+
+        self.push_snapshot();
+        self.tree.remove_subtree(idx)?;
+        if current_in_subtree {
+            self.current_idx = parent;
         }
         self.rebuild_board_to(self.current_idx);
 
@@ -387,7 +437,7 @@ impl GoRecord {
 
     /// 切换到指定的根节点
     pub fn switch_to_root(&mut self, root_idx: usize) {
-        if self.tree.get_roots().contains(&root_idx) {
+        if self.is_root(root_idx) && self.tree.get_node(root_idx).is_some() {
             self.current_root = Some(root_idx);
             self.current_idx = Some(root_idx);
             self.rebuild_board_to(self.current_idx);
@@ -404,11 +454,13 @@ impl GoRecord {
     /// - `komi`: 贴目值
     /// - `handicap`: 让子数
     pub fn add_root(&mut self, size: u8, rules: &str, komi: &str, handicap: u8) {
+        assert!((2..=25).contains(&size), "Board size must be 2-25");
         let mut root_data = HashMap::new();
         root_data.insert(Property::GM, vec!["1".to_string()]);
         root_data.insert(Property::FF, vec!["4".to_string()]);
         root_data.insert(Property::SZ, vec![size.to_string()]);
         root_data.insert(Property::RU, vec![rules.to_string()]);
+        root_data.insert(Property::KM, vec![komi.to_string()]);
 
         if handicap > 1 {
             let star_points = Self::get_handicap_points(handicap, size);
@@ -419,13 +471,9 @@ impl GoRecord {
                 .collect();
             root_data.insert(Property::HA, vec![handicap.to_string()]);
             root_data.insert(Property::AB, ab_values);
-            root_data.insert(Property::KM, vec!["0.5".to_string()]);
-            self.board = Self::setup_board(size, handicap);
-        } else {
-            root_data.insert(Property::KM, vec![komi.to_string()]);
-            self.board = Board::new(size);
         }
 
+        self.push_snapshot();
         if let Ok(idx) = self.tree.add_node(None, root_data) {
             self.switch_to_root(idx);
         }
@@ -436,7 +484,10 @@ impl GoRecord {
     /// 返回每个子节点的着法信息：(颜色, 位置)，pass 时位置为 None
     pub fn get_variation_moves(&self) -> Vec<(Color, Option<Point>)> {
         let mut moves = Vec::new();
-        let parent = self.current_idx.or_else(|| self.get_first_root());
+        let parent = self
+            .current_idx
+            .or(self.get_current_root())
+            .or_else(|| self.get_first_root());
 
         if let Some(p) = parent {
             for &child in self.tree.get_children(p) {
@@ -462,13 +513,29 @@ impl GoRecord {
     ///
     /// 这确保棋盘状态与 SGF 文件中的描述完全一致。
     pub fn rebuild_board_to(&mut self, idx: Option<usize>) {
-        let size = self.board.size;
+        let idx = idx.filter(|&i| self.node_root(i).is_some());
+        if let Some(i) = idx {
+            self.current_root = self.node_root(i);
+        }
+        if self
+            .current_root
+            .map(|root| !self.is_root(root))
+            .unwrap_or(true)
+        {
+            self.current_root = self.get_first_root();
+        }
+        let size = self
+            .current_root
+            .and_then(|root| self.root_board_size(root))
+            .unwrap_or(19);
+        self.current_idx = idx;
         self.board = Board::new(size);
         self.black_captures = 0;
         self.white_captures = 0;
         self.ko_point = None;
 
         if idx.is_none() {
+            self.next_to_move = Color::Black;
             return;
         }
 
@@ -501,9 +568,25 @@ impl GoRecord {
     // 撤销/重做
     // ========================================================================
 
+    fn snapshot(&self) -> RecordSnapshot {
+        RecordSnapshot {
+            tree: self.tree.clone(),
+            current_idx: self.current_idx,
+            current_root: self.current_root,
+        }
+    }
+
+    fn restore_snapshot(&mut self, snapshot: RecordSnapshot) {
+        self.tree = snapshot.tree;
+        self.current_idx = snapshot.current_idx;
+        self.current_root = snapshot.current_root;
+        self.rebuild_board_to(self.current_idx);
+    }
+
     /// 保存当前状态快照（用于撤销）
     fn push_snapshot(&mut self) {
-        self.history.push((self.tree.clone(), self.current_idx));
+        let snapshot = self.snapshot();
+        self.history.push(snapshot);
         self.future.clear();
     }
 
@@ -511,21 +594,19 @@ impl GoRecord {
     ///
     /// 将当前状态保存到重做栈，然后恢复历史栈中的上一个状态。
     pub fn undo(&mut self) {
-        if let Some((prev_tree, prev_idx)) = self.history.pop() {
-            self.future.push((self.tree.clone(), self.current_idx));
-            self.tree = prev_tree;
-            self.current_idx = prev_idx;
-            self.rebuild_board_to(self.current_idx);
+        if let Some(previous) = self.history.pop() {
+            let current = self.snapshot();
+            self.future.push(current);
+            self.restore_snapshot(previous);
         }
     }
 
     /// 重做上一次撤销的操作
     pub fn redo(&mut self) {
-        if let Some((next_tree, next_idx)) = self.future.pop() {
-            self.history.push((self.tree.clone(), self.current_idx));
-            self.tree = next_tree;
-            self.current_idx = next_idx;
-            self.rebuild_board_to(self.current_idx);
+        if let Some(next) = self.future.pop() {
+            let current = self.snapshot();
+            self.history.push(current);
+            self.restore_snapshot(next);
         }
     }
 
@@ -555,12 +636,12 @@ impl GoRecord {
     /// # 错误
     /// - `IllegalMoveError`：着法不合法（如自杀、打劫）
     pub fn add_move(&mut self, mv: Move) -> Result<(), crate::GoError> {
-        // 让子棋的特殊检查：第一步必须是白棋
-        if self.get_handicap() > 1 {
-            let move_count = self.count_moves_in_path();
-            if move_count == 0 && mv.color != Color::White {
-                return Err(crate::IllegalMoveError::InvalidMove.into());
-            }
+        // 让子棋第一步默认由白棋下；显式 PL 可以覆盖默认先手方。
+        if self.get_handicap() > 1
+            && self.current_move_number() == 0
+            && mv.color != self.next_to_move
+        {
+            return Err(crate::IllegalMoveError::InvalidMove.into());
         }
 
         // 检查着法合法性
@@ -574,7 +655,10 @@ impl GoRecord {
         let pt_str = mv.point.map(|p| p.to_sgf()).unwrap_or_default();
 
         // 检查是否已存在相同着法的子节点
-        let parent = self.current_idx.or_else(|| self.get_first_root());
+        let parent = self
+            .current_idx
+            .or(self.get_current_root())
+            .or_else(|| self.get_first_root());
         if let Some(p) = parent {
             for &child in self.tree.get_children(p) {
                 if let Some(node) = self.tree.get_node(child) {
@@ -601,29 +685,15 @@ impl GoRecord {
 
         let mut map = HashMap::new();
         map.insert(prop, vec![pt_str]);
-        let parent = self.current_idx.or_else(|| self.get_first_root());
+        let parent = self
+            .current_idx
+            .or(self.get_current_root())
+            .or_else(|| self.get_first_root());
         let idx = self.tree.add_node(parent, map).unwrap();
         self.current_idx = Some(idx);
         self.next_to_move = self.calculate_next_to_move();
 
         Ok(())
-    }
-
-    /// 计算从根到当前位置路径中的着法数量
-    fn count_moves_in_path(&self) -> usize {
-        let mut count = 0usize;
-        let mut n = self.current_idx;
-
-        while let Some(i) = n {
-            if let Some(node) = self.tree.get_node(i) {
-                if node.contains(Property::B) || node.contains(Property::W) {
-                    count += 1;
-                }
-            }
-            n = self.tree.get_parent(i);
-        }
-
-        count
     }
 
     /// 获取下一步该谁走（从缓存字段返回）
@@ -634,84 +704,55 @@ impl GoRecord {
     /// 计算下一步该谁走
     ///
     /// 考虑以下因素：
-    /// - PL 属性：明确指定下一步该谁走
-    /// - Handicap：让子棋白先行
-    /// - 着法计数：交替下棋
+    /// - 根节点的 Handicap：让子棋默认白先行
+    /// - 从根到当前节点的路径上最近一次 PL：显式指定先手方
+    /// - 实际着法的颜色：一次着法（包括 Pass）后轮到对方
+    ///
+    /// 摆放棋子（AB/AW/AE）本身不会交换行棋方。
     fn calculate_next_to_move(&self) -> Color {
-        let mut move_count = 0usize;
-        let mut last_pl: Option<Color> = None;
-
-        // 检查节点是否包含着法或设置属性
-        let has_move_or_setup = |node: &Node, is_root: bool| -> bool {
-            if node.has_move() {
-                return true;
-            }
-            // 根节点的设置属性不计入着法计数（handicap stones）
-            if is_root {
-                return false;
-            }
-            node.has_setup()
+        let Some(root) = self.get_current_root() else {
+            return Color::Black;
         };
-
-        // 遍历从根到当前位置的路径
-        if let Some(mut n) = self.current_idx {
-            while let Some(p) = self.tree.get_parent(n) {
-                if let Some(node) = self.tree.get_node(n) {
-                    if has_move_or_setup(node, false) {
-                        move_count += 1;
-                    }
-                    if let Some(pl) = node.get_first(&Property::PL) {
-                        last_pl = Color::from_str(pl);
-                    }
-                }
-                n = p;
+        let Some(mut current) = self.current_idx else {
+            // 根节点之前没有应用任何摆子或 PL。
+            return Color::Black;
+        };
+        let mut path = Vec::new();
+        loop {
+            path.push(current);
+            if current == root {
+                break;
             }
-            if let Some(node) = self.tree.get_node(n) {
-                if has_move_or_setup(node, true) {
-                    move_count += 1;
-                }
-                if let Some(pl) = node.get_first(&Property::PL) {
-                    last_pl = Color::from_str(pl);
-                }
-            }
-        } else if let Some(root) = self.get_current_root() {
-            if let Some(node) = self.tree.get_node(root) {
-                if has_move_or_setup(node, true) {
-                    move_count += 1;
-                }
-                if let Some(pl) = node.get_first(&Property::PL) {
-                    last_pl = Color::from_str(pl);
-                }
-            }
-        }
-
-        // PL 属性优先
-        if let Some(pl_color) = last_pl {
-            return if move_count % 2 == 0 {
-                pl_color.opposite()
-            } else {
-                pl_color
+            let Some(parent) = self.tree.get_parent(current) else {
+                break;
             };
+            current = parent;
         }
+        if path.last().copied() != Some(root) {
+            return Color::Black;
+        }
+        path.reverse();
 
-        // 根据 handicap 和着法计数确定
-        if self.get_handicap() > 1 {
-            // 让子棋：第一步白棋，之后交替
-            if move_count == 0 {
-                Color::White
-            } else if move_count % 2 == 1 {
-                Color::Black
-            } else {
-                Color::White
-            }
+        let mut next = if self.get_handicap() > 1 {
+            Color::White
         } else {
-            // 分先棋：黑先白后
-            if move_count % 2 == 0 {
-                Color::Black
-            } else {
-                Color::White
+            Color::Black
+        };
+        for idx in path {
+            if let Some(node) = self.tree.get_node(idx) {
+                // PL 声明的是该节点处应由谁行棋，先于本节点自己的着法生效。
+                if let Some(color) = node
+                    .get_first(&Property::PL)
+                    .and_then(|value| Color::from_str(value))
+                {
+                    next = color;
+                }
+                if let Some(color) = node.color() {
+                    next = color.opposite();
+                }
             }
         }
+        next
     }
 
     // ========================================================================
@@ -911,8 +952,8 @@ impl GoRecord {
         let mut info = GameInfo::default();
 
         if let Some(root) = self.get_current_root() {
-            let mut idx = root;
-            while idx < self.tree.count_lived_nodes() {
+            let mut next_idx = Some(root);
+            while let Some(idx) = next_idx {
                 if let Some(node) = self.tree.get_node(idx) {
                     if info.komi.is_none() {
                         info.komi = node.get(&Property::KM).and_then(|v| v.first().cloned());
@@ -964,11 +1005,7 @@ impl GoRecord {
                     }
                 }
 
-                if let Some(first_child) = self.tree.get_children(idx).first() {
-                    idx = *first_child;
-                } else {
-                    break;
-                }
+                next_idx = self.tree.get_children(idx).first().copied();
             }
         }
 
@@ -982,46 +1019,107 @@ impl GoRecord {
         info
     }
 
-    /// 设置对局信息
-    pub fn set_game_info(&mut self, info: &GameInfo) {
-        self.push_snapshot();
-        if let Some(root) = self.get_current_root() {
-            if let Some(node) = self.tree.get_node_mut(root) {
-                set_info_field(node, Property::PB, &info.black);
-                set_info_field(node, Property::PW, &info.white);
-                set_info_field(node, Property::BR, &info.black_rank);
-                set_info_field(node, Property::WR, &info.white_rank);
-                set_info_field(node, Property::EV, &info.event);
-                set_info_field(node, Property::RO, &info.round);
-                set_info_field(node, Property::PC, &info.place);
-                set_info_field(node, Property::DT, &info.date);
-                set_info_field(node, Property::KM, &info.komi);
-                set_info_field(node, Property::RE, &info.result);
-                set_info_field(node, Property::GN, &info.game_name);
-                set_info_field(node, Property::RU, &info.rules);
-                set_info_field(node, Property::HA, &info.handicap);
-                set_info_field(node, Property::BT, &info.black_team);
-                set_info_field(node, Property::WT, &info.white_team);
-                set_info_field(node, Property::US, &info.user);
+    /// 设置当前树的棋谱信息。
+    ///
+    /// 普通信息字段只写入当前根。只有让子数发生变化时才同步初始摆子：
+    /// - 棋盘还没有着法时，用标准让子点替换根节点的 `AB`；
+    /// - 已有让子摆子但 `HA` 标注错误时，只要摆子已经与新标注一致，就只修正标注；
+    /// - 已有对局着法且摆子与新标注不一致时拒绝修改，避免悄悄改变棋局初始局面。
+    ///
+    /// 失败时不修改树、棋盘或撤销历史。
+    pub fn set_game_info(&mut self, info: &GameInfo) -> Result<(), crate::GoError> {
+        let requested_handicap = match info.handicap.as_deref().map(str::trim) {
+            None | Some("") => 0u8,
+            Some(raw) => raw
+                .parse::<u8>()
+                .map_err(|_| crate::GoError::Other(format!("invalid handicap value: {}", raw)))?,
+        };
+        let Some(root) = self.get_current_root().filter(|&root| {
+            self.tree
+                .get_node(root)
+                .map(|n| !n.deleted)
+                .unwrap_or(false)
+        }) else {
+            return Err(crate::GoError::Other("no current game tree".to_string()));
+        };
+
+        let old_handicap = self.get_handicap();
+        let size = self.root_board_size(root).unwrap_or(19);
+        let desired_ab: Vec<String> = if requested_handicap > 1 {
+            Self::get_handicap_points(requested_handicap, size)
+                .into_iter()
+                .filter(|pt| pt.is_valid(size))
+                .map(|pt| pt.to_sgf())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let setup_matches = {
+            let Some(node) = self.tree.get_node(root) else {
+                return Err(crate::GoError::Other("no current game tree".to_string()));
+            };
+            let actual: HashSet<&str> = node
+                .get(&Property::AB)
+                .map(|values| values.iter().map(String::as_str).collect())
+                .unwrap_or_default();
+            let expected: HashSet<&str> = desired_ab.iter().map(String::as_str).collect();
+            actual == expected
+        };
+
+        let reset_setup = old_handicap != requested_handicap && !setup_matches;
+        if reset_setup {
+            if requested_handicap > 5 {
+                return Err(crate::GoError::Other(format!(
+                    "handicap {} is not supported; use 0-5",
+                    requested_handicap
+                )));
+            }
+            if self.current_tree_has_moves() {
+                return Err(crate::GoError::Other(
+                    "handicap can only be changed before the first move, or when the existing setup already matches"
+                        .to_string(),
+                ));
             }
         }
 
-        let handicap = info
-            .handicap
-            .as_ref()
-            .and_then(|s| s.parse::<u8>().ok())
-            .unwrap_or(0);
-        if handicap > 1 {
-            self.board = Self::setup_board(self.board.size, handicap);
-        } else {
-            self.board = Board::new(self.board.size);
-            if let Some(root) = self.get_first_root() {
-                if let Some(node) = self.tree.get_node_mut(root) {
+        self.push_snapshot();
+        if let Some(node) = self.tree.get_node_mut(root) {
+            set_info_field(node, Property::PB, &info.black);
+            set_info_field(node, Property::PW, &info.white);
+            set_info_field(node, Property::BR, &info.black_rank);
+            set_info_field(node, Property::WR, &info.white_rank);
+            set_info_field(node, Property::EV, &info.event);
+            set_info_field(node, Property::RO, &info.round);
+            set_info_field(node, Property::PC, &info.place);
+            set_info_field(node, Property::DT, &info.date);
+            set_info_field(node, Property::KM, &info.komi);
+            set_info_field(node, Property::RE, &info.result);
+            set_info_field(node, Property::GN, &info.game_name);
+            set_info_field(node, Property::RU, &info.rules);
+            set_info_field(node, Property::HA, &info.handicap);
+            set_info_field(node, Property::BT, &info.black_team);
+            set_info_field(node, Property::WT, &info.white_team);
+            set_info_field(node, Property::US, &info.user);
+
+            if reset_setup {
+                if desired_ab.is_empty() {
                     node.data.remove(&Property::AB);
+                } else {
+                    node.set(Property::AB, desired_ab.clone());
+                    // 摆成黑子的点不能再同时位于 AW 或 AE 中。
+                    let added: HashSet<&str> = desired_ab.iter().map(String::as_str).collect();
+                    if let Some(values) = node.data.get_mut(&Property::AW) {
+                        values.retain(|value| !added.contains(value.as_str()));
+                    }
+                    if let Some(values) = node.data.get_mut(&Property::AE) {
+                        values.retain(|value| !added.contains(value.as_str()));
+                    }
                 }
             }
         }
+
         self.rebuild_board_to(self.current_idx);
+        Ok(())
     }
 
     // ========================================================================
@@ -1040,27 +1138,8 @@ impl GoRecord {
         self.current_idx = root;
         self.current_root = root;
 
-        if let Some(idx) = self.current_idx {
-            if let Some(node) = self.tree.get_node(idx) {
-                // 解析棋盘大小
-                let size = node
-                    .get_first(&Property::SZ)
-                    .and_then(|s| {
-                        let sz_val = s.split(':').next().unwrap_or(s);
-                        sz_val.parse::<u8>().ok()
-                    })
-                    .unwrap_or(19);
-                self.board = Board::new(size);
-
-                self.black_captures = 0;
-                self.white_captures = 0;
-                self.ko_point = None;
-            }
-        }
-
         // 通过重建棋盘应用所有节点
         self.rebuild_board_to(self.current_idx);
-        self.next_to_move = self.calculate_next_to_move();
     }
 
     /// 从文件加载 SGF
@@ -1140,12 +1219,18 @@ impl GoRecord {
 
     /// 查找指定位置的最后一次着法
     ///
-    /// 从后往前搜索，返回第一个在该位置的黑或白着法。
+    /// 从后往前搜索当前树，返回第一个在该位置的黑或白着法。
     pub fn find_move_at_point(&self, pt: Point) -> Option<usize> {
         let sgf_str = pt.to_sgf();
+        let current_root = self.get_current_root();
         for (i, node) in self.tree.get_nodes().iter().enumerate().rev() {
             if node.deleted {
                 continue;
+            }
+            if let Some(root) = current_root {
+                if !self.is_node_in_tree(root, i) {
+                    continue;
+                }
             }
             if let Some(v) = node.get(&Property::B) {
                 if v.first().map(|s| s == &sgf_str).unwrap_or(false) {

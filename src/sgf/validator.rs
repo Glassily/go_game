@@ -157,9 +157,7 @@ impl SgfValidator {
             tree,
             root_idx,
             &board,
-            true,
             board_size,
-            handicap,
             initial_next_turn,
             None,
             false,
@@ -322,9 +320,7 @@ impl SgfValidator {
         tree: &GameTree,
         idx: usize,
         board: &Board,
-        is_root: bool,
         board_size: u8,
-        handicap: u8,
         mut next_turn: ModelColor,
         mut ko_point: Option<Point>,
         mut last_was_pass: bool,
@@ -342,8 +338,13 @@ impl SgfValidator {
         };
 
         let mut current_board = board.clone();
-        if is_root && handicap > 1 {
-            next_turn = ModelColor::White;
+        // PL 指定的是该节点处轮到谁行棋；若本节点同时包含着法，
+        // 着法颜色会覆盖它并决定下一手，摆放棋子不会切换行棋方。
+        if let Some(color) = node
+            .get_first(&Property::PL)
+            .and_then(|value| Color::from_str(value))
+        {
+            next_turn = color;
         }
 
         // 检查设置属性与着法属性是否混用
@@ -376,17 +377,11 @@ impl SgfValidator {
                         ModelColor::White
                     };
                     if expected != next_turn {
-                        if !(handicap > 1
-                            && is_root
-                            && expected == ModelColor::Black
-                            && next_turn == ModelColor::White)
-                        {
-                            result.errors.push(ValidationError::TurnOrderViolation {
-                                expected: next_turn,
-                                actual: expected,
-                                node_idx: idx,
-                            });
-                        }
+                        result.errors.push(ValidationError::TurnOrderViolation {
+                            expected: next_turn,
+                            actual: expected,
+                            node_idx: idx,
+                        });
                     }
 
                     let coord = values.first().map(|s| s.as_str()).unwrap_or("");
@@ -446,13 +441,7 @@ impl SgfValidator {
                             }
                         }
                     }
-                    if let Some(pl) = node.get_first(&Property::PL) {
-                        if let Some(color) = Color::from_str(pl) {
-                            next_turn = color;
-                        }
-                    } else {
-                        next_turn = expected.opposite();
-                    }
+                    next_turn = expected.opposite();
                 }
                 Property::AB | Property::AW => {
                     let color = if *prop == Property::AB {
@@ -500,9 +489,7 @@ impl SgfValidator {
                 tree,
                 child,
                 &current_board,
-                false,
                 board_size,
-                handicap,
                 next_turn,
                 ko_point,
                 last_was_pass,

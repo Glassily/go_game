@@ -594,7 +594,8 @@ fn test_record_add_move_after_setup() {
     record.first();
     record.next();
 
-    assert_eq!(record.next_to_move(), Color::White);
+    // AB/AW/AE 只摆放棋子，不消耗回合。
+    assert_eq!(record.next_to_move(), Color::Black);
 
     record
         .add_move(Move::new(Color::White, Point::new(2, 2)))
@@ -932,7 +933,7 @@ fn test_game_info_operations() {
     info.komi = Some("6.5".to_string());
     info.result = Some("B+5.5".to_string());
 
-    record.set_game_info(&info);
+    record.set_game_info(&info).unwrap();
 
     let retrieved = record.get_game_info();
     assert_eq!(retrieved.black, Some("Player1".to_string()));

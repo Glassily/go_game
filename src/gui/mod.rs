@@ -220,6 +220,19 @@ impl GoGui {
             self.comment_edit.clear();
         }
     }
+
+    /// 当前界面状态下下一手应使用的颜色。
+    ///
+    /// `Swap` 只交换开局先手方，不能把后续每一手都翻转；让子棋和显式
+    /// `PL` 也由记录层统一决定行棋方。
+    pub(super) fn next_move_color(&self) -> Color {
+        let color = self.record.next_to_move();
+        if self.move_order_offset == 1 && self.record.current_move_number() == 0 {
+            color.opposite()
+        } else {
+            color
+        }
+    }
 }
 
 impl eframe::App for GoGui {

@@ -326,7 +326,7 @@ fn test_set_game_info_should_use_current_root() {
     info.komi = Some("7.5".to_string());
     info.black = Some("TestPlayer".to_string());
 
-    record.set_game_info(&info);
+    record.set_game_info(&info).unwrap();
 
     let root0_kom = record
         .tree

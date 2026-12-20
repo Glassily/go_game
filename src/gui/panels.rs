@@ -66,10 +66,7 @@ pub(super) fn top_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
             if ui.selectable_label(gui.placing_mode, "Place").clicked() {
                 gui.placing_mode = !gui.placing_mode;
                 if gui.placing_mode {
-                    gui.placing_color = gui.record.next_to_move();
-                    if gui.move_order_offset == 1 {
-                        gui.placing_color = gui.placing_color.opposite();
-                    }
+                    gui.placing_color = gui.next_move_color();
                 }
             }
 
@@ -149,6 +146,7 @@ pub(super) fn file_menu(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                         gui.current_file_path = Some(path);
                         gui.marking_mode = false;
                         gui.placing_mode = false;
+                        gui.move_order_offset = 0;
                         let info = gui.record.get_game_info();
                         gui.info_game_name = info.game_name.unwrap_or_default();
                         gui.info_black = info.black.unwrap_or_default();
@@ -364,10 +362,7 @@ pub(super) fn central_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                                         gui.record.place_stone(pt, gui.placing_color);
                                     }
                                 } else {
-                                    let mut next_color = gui.record.next_to_move();
-                                    if gui.move_order_offset == 1 {
-                                        next_color = next_color.opposite();
-                                    }
+                                    let next_color = gui.next_move_color();
                                     let mv = go_game::model::Move::new(next_color, pt);
                                     if let Err(e) = gui.record.add_move(mv) {
                                         gui.show_illegal_move_popup = true;
@@ -648,10 +643,7 @@ pub(super) fn central_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                                 gui.record.set_mark(pt, gui.current_mark);
                             }
                         } else {
-                            let mut next_color = gui.record.next_to_move();
-                            if gui.move_order_offset == 1 {
-                                next_color = next_color.opposite();
-                            }
+                            let next_color = gui.next_move_color();
                             let mv = go_game::model::Move::new(next_color, pt);
                             if let Err(e) = gui.record.add_move(mv) {
                                 gui.show_illegal_move_popup = true;
@@ -690,10 +682,7 @@ pub(super) fn status_bar(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                 gui.record.total_moves()
             ));
             ui.separator();
-            let mut next_color = gui.record.next_to_move();
-            if gui.move_order_offset == 1 {
-                next_color = next_color.opposite();
-            }
+            let next_color = gui.next_move_color();
             ui.label(format!(
                 "Next: {}",
                 if next_color == Color::Black {
@@ -936,8 +925,14 @@ pub(super) fn info_window(gui: &mut super::GoGui, ctx: &egui::Context) {
                                     Some(gui.info_user.clone())
                                 },
                             };
-                            gui.record.set_game_info(&info);
-                            gui.show_info_window = false;
+                            match gui.record.set_game_info(&info) {
+                                Ok(()) => gui.show_info_window = false,
+                                Err(error) => {
+                                    gui.error_message =
+                                        format!("Failed to update game info: {}", error);
+                                    gui.show_error_window = true;
+                                }
+                            }
                         }
                     });
                 });
@@ -1145,7 +1140,7 @@ pub(super) fn delete_confirm_dialog(gui: &mut super::GoGui, ctx: &egui::Context)
                 egui::RichText::new("Are you sure you want to delete this subtree?").size(14.0),
             );
             ui.label(
-                egui::RichText::new("This action cannot be undone.")
+                egui::RichText::new("You can undo this deletion with Ctrl+Z.")
                     .size(12.0)
                     .color(Color32::from_gray(140)),
             );
@@ -1251,6 +1246,7 @@ pub(super) fn new_game_dialog(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                                 &gui.new_game_komi,
                                 gui.new_game_handicap,
                             );
+                            gui.move_order_offset = 0;
                             gui.scroll_to_node = gui.record.current_index();
                             gui.sync_comment_edit();
                         } else {
@@ -1262,6 +1258,7 @@ pub(super) fn new_game_dialog(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                             gui.record = record;
                             gui.marking_mode = false;
                             gui.placing_mode = false;
+                            gui.move_order_offset = 0;
                             gui.record
                                 .set_root_property(go_game::Property::GM, vec!["1".to_string()]);
                             gui.record
@@ -1338,6 +1335,7 @@ pub(super) fn tree_selector_dialog(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                 let label = format!("Tree {}", i + 1);
                 if ui.selectable_label(is_current, &label).clicked() {
                     gui.record.switch_to_root(root_idx);
+                    gui.move_order_offset = 0;
                     gui.scroll_to_node = gui.record.current_index();
                     gui.sync_comment_edit();
                     gui.show_tree_selector = false;
