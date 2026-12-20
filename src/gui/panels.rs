@@ -17,221 +17,169 @@ pub(super) fn top_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
             help_menu(gui, ui);
         });
 
-        // 导航按钮行 移至 file_menu/等中复用
-        ui.horizontal(|ui| {
-            let tree_count = gui.record.get_roots().len();
-            let current_root_idx = gui
-                .record
-                .get_current_root()
-                .and_then(|r| gui.record.get_roots().iter().position(|&x| x == r))
-                .map(|i| i + 1)
-                .unwrap_or(1);
-            let tree_label = if tree_count > 1 {
-                format!("Tree {}/{}", current_root_idx, tree_count)
-            } else {
-                "Tree".to_string()
-            };
-            if ui.button(tree_label).clicked() {
-                gui.show_tree_selector = true;
-            }
-
-            let in_special_mode = gui.marking_mode || gui.placing_mode;
-            if ui.button("|<").clicked() && !in_special_mode {
-                gui.record.first();
-                gui.scroll_to_node = gui.record.current_index();
-                gui.sync_comment_edit();
-            }
-            if ui.button("<").clicked() && !in_special_mode {
-                gui.record.prev();
-                gui.scroll_to_node = gui.record.current_index();
-                gui.sync_comment_edit();
-            }
-            if ui.button(">").clicked() && !in_special_mode {
-                gui.record.next();
-                gui.scroll_to_node = gui.record.current_index();
-                gui.sync_comment_edit();
-            }
-            if ui.button(">|").clicked() && !in_special_mode {
-                gui.record.last();
-                gui.scroll_to_node = gui.record.current_index();
-                gui.sync_comment_edit();
-            }
-
-            if ui.selectable_label(false, "Swap").clicked() {
-                gui.move_order_offset = 1 - gui.move_order_offset;
-            }
-
-            ui.separator();
-
-            if ui.selectable_label(gui.placing_mode, "Place").clicked() {
-                gui.placing_mode = !gui.placing_mode;
-                if gui.placing_mode {
-                    gui.placing_color = gui.next_move_color();
-                }
-            }
-
-            if gui.placing_mode {
-                ui.separator();
-                let color_text = if gui.placing_color == Color::Black {
-                    "Black"
-                } else {
-                    "White"
-                };
-                if ui
-                    .selectable_label(
-                        gui.placing_color == Color::Black,
-                        format!("{} ■", color_text),
-                    )
-                    .clicked()
-                {
-                    gui.placing_color = gui.placing_color.opposite();
-                }
-            }
-
-            ui.separator();
-
-            if ui.selectable_label(gui.marking_mode, "Mark").clicked() {
-                gui.marking_mode = !gui.marking_mode;
-                if gui.marking_mode {
-                    gui.show_mark_panel = true;
-                }
-            }
-
-            if gui.marking_mode {
-                ui.separator();
-                ui.label("Mark:");
-                let is_letter_mark =
-                    matches!(gui.current_mark, go_game::record::StoneMark::Letter(_));
-                if ui.selectable_label(is_letter_mark, "A").clicked() {
-                    gui.current_mark = go_game::record::StoneMark::Letter(0);
-                }
-
-                for (mark, label) in [
-                    (go_game::record::StoneMark::Circle, "○"),
-                    (go_game::record::StoneMark::Triangle, "△"),
-                    (go_game::record::StoneMark::Square, "□"),
-                    (go_game::record::StoneMark::XMark, "X"),
-                ]
-                .iter()
-                {
-                    let is_selected = gui.current_mark == *mark;
-                    if ui.selectable_label(is_selected, *label).clicked() {
-                        gui.current_mark = *mark;
-                    }
-                }
-
-                if ui.button("Clear").clicked() && gui.edit_mode {
-                    gui.record.clear_marks();
-                }
-            }
-        });
+        ui.horizontal_wrapped(|ui| operation_bar(gui, ui));
     });
+}
+
+fn operation_bar(gui: &mut super::GoGui, ui: &mut egui::Ui) {
+    let tree_count = gui.record.get_roots().len();
+    let current_root_idx = gui
+        .record
+        .get_current_root()
+        .and_then(|r| gui.record.get_roots().iter().position(|&x| x == r))
+        .map(|i| i + 1)
+        .unwrap_or(1);
+    let tree_label = if tree_count > 1 {
+        format!("Tree {}/{}", current_root_idx, tree_count)
+    } else {
+        "Tree".to_string()
+    };
+    if ui.button(tree_label).clicked() {
+        gui.show_tree_selector = true;
+    }
+
+    let in_special_mode = gui.marking_mode || gui.placing_mode;
+    if ui.button("|<").clicked() && !in_special_mode {
+        gui.commit_comment_edit();
+        gui.record.first();
+        gui.scroll_to_node = gui.record.current_index();
+        gui.sync_comment_edit();
+    }
+    if ui.button("<").clicked() && !in_special_mode {
+        gui.commit_comment_edit();
+        gui.record.prev();
+        gui.scroll_to_node = gui.record.current_index();
+        gui.sync_comment_edit();
+    }
+    if ui.button(">").clicked() && !in_special_mode {
+        gui.commit_comment_edit();
+        gui.record.next();
+        gui.scroll_to_node = gui.record.current_index();
+        gui.sync_comment_edit();
+    }
+    if ui.button(">|").clicked() && !in_special_mode {
+        gui.commit_comment_edit();
+        gui.record.last();
+        gui.scroll_to_node = gui.record.current_index();
+        gui.sync_comment_edit();
+    }
+    if ui.button("Pass").on_hover_text("Pass (P)").clicked() {
+        gui.add_pass_move();
+    }
+
+    if ui.selectable_label(false, "Swap").clicked() {
+        gui.move_order_offset = 1 - gui.move_order_offset;
+    }
+
+    ui.separator();
+
+    if ui
+        .add_enabled(
+            gui.edit_mode,
+            egui::Button::selectable(gui.placing_mode, "Place"),
+        )
+        .clicked()
+    {
+        gui.toggle_placing_mode();
+    }
+
+    if gui.placing_mode {
+        let color_text = if gui.placing_color == Color::Black {
+            "Black"
+        } else {
+            "White"
+        };
+        if ui
+            .selectable_label(
+                gui.placing_color == Color::Black,
+                format!("{} ■", color_text),
+            )
+            .clicked()
+        {
+            gui.placing_color = gui.placing_color.opposite();
+        }
+    }
+
+    ui.separator();
+
+    if ui
+        .add_enabled(
+            gui.edit_mode,
+            egui::Button::selectable(gui.marking_mode, "Mark"),
+        )
+        .clicked()
+    {
+        gui.toggle_marking_mode();
+    }
+
+    if gui.marking_mode {
+        ui.label("Mark:");
+        let is_letter_mark = matches!(gui.current_mark, go_game::record::StoneMark::Letter(_));
+        if ui.selectable_label(is_letter_mark, "A").clicked() {
+            gui.current_mark = go_game::record::StoneMark::Letter(0);
+        }
+
+        for (mark, label) in [
+            (go_game::record::StoneMark::Circle, "○"),
+            (go_game::record::StoneMark::Triangle, "△"),
+            (go_game::record::StoneMark::Square, "□"),
+            (go_game::record::StoneMark::XMark, "X"),
+        ] {
+            let is_selected = gui.current_mark == mark;
+            if ui.selectable_label(is_selected, label).clicked() {
+                gui.current_mark = mark;
+            }
+        }
+    }
 }
 
 pub(super) fn file_menu(gui: &mut super::GoGui, ui: &mut egui::Ui) {
     ui.menu_button("File", |ui| {
-        if ui.button("New").clicked() {
-            gui.show_new_game_dialog = true;
-            gui.current_file_path = None;
+        if ui.button("New  (Ctrl+N)").clicked() {
+            gui.request_file_action(ui.ctx(), super::files::PendingFileAction::New);
             ui.close();
         }
-        if ui.button("Open SGF").clicked() {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("sgf file", &["sgf"])
-                .pick_file()
-            {
-                match gui.record.load_from_file(&path) {
-                    Ok(()) => {
-                        gui.sync_comment_edit();
-                        gui.current_file_path = Some(path);
-                        gui.marking_mode = false;
-                        gui.placing_mode = false;
-                        gui.move_order_offset = 0;
-                        let info = gui.record.get_game_info();
-                        gui.info_game_name = info.game_name.unwrap_or_default();
-                        gui.info_black = info.black.unwrap_or_default();
-                        gui.info_black_rank = info.black_rank.unwrap_or_default();
-                        gui.info_white = info.white.unwrap_or_default();
-                        gui.info_white_rank = info.white_rank.unwrap_or_default();
-                        gui.info_event = info.event.unwrap_or_default();
-                        gui.info_round = info.round.unwrap_or_default();
-                        gui.info_place = info.place.unwrap_or_default();
-                        gui.info_date = info.date.unwrap_or_default();
-                        gui.info_komi = info.komi.clone().unwrap_or_default();
-                        gui.info_result = info.result.unwrap_or_default();
-                        gui.info_rules = info.rules.clone().unwrap_or_default();
-                        gui.info_handicap = info.handicap.unwrap_or_default();
-                        gui.info_black_team = info.black_team.unwrap_or_default();
-                        gui.info_white_team = info.white_team.unwrap_or_default();
-                        gui.info_user = info.user.unwrap_or_default();
-                        if let Some(ref rules) = info.rules {
-                            gui.new_game_rules = rules.clone();
-                        }
-                        if let Some(ref komi) = info.komi {
-                            gui.new_game_komi = komi.clone();
-                        }
-                    }
-                    Err(e) => {
-                        gui.show_error_window = true;
-                        gui.error_message = match e {
-                            go_game::GoError::Io(err) => format!("Failed to read file: {}", err),
-                            go_game::GoError::Parse(err) => format!("SGF parse error: {}", err),
-                            _ => format!("Failed to load file: {}", e),
-                        };
-                    }
-                }
-            }
+        if ui.button("Open SGF  (Ctrl+O)").clicked() {
+            gui.request_file_action(ui.ctx(), super::files::PendingFileAction::Open);
             ui.close();
         }
-        if ui.button("Save").clicked() {
-            if let Some(ref path) = gui.current_file_path {
-                if let Err(e) = gui.record.save_to_file(path) {
-                    gui.show_error_window = true;
-                    gui.error_message = format!("Failed to save file: {}", e);
-                }
-            } else {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("sgf file", &["sgf"])
-                    .save_file()
-                {
-                    if let Err(e) = gui.record.save_to_file(&path) {
-                        gui.show_error_window = true;
-                        gui.error_message = format!("Failed to save file: {}", e);
-                    } else {
-                        gui.current_file_path = Some(path);
-                    }
-                }
-            }
+        if ui.button("Save  (Ctrl+S)").clicked() {
+            gui.save_document(ui.ctx());
             ui.close();
         }
-        if ui.button("Save As").clicked() {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("sgf file", &["sgf"])
-                .save_file()
-            {
-                if let Err(e) = gui.record.save_to_file(&path) {
-                    gui.show_error_window = true;
-                    gui.error_message = format!("Failed to save file: {}", e);
-                } else {
-                    gui.current_file_path = Some(path);
-                }
-            }
+        if ui.button("Save As  (Ctrl+Shift+S)").clicked() {
+            gui.save_document_as();
             ui.close();
         }
         if ui.button("Quit").clicked() {
-            std::process::exit(0);
+            gui.request_file_action(ui.ctx(), super::files::PendingFileAction::Quit);
         }
     });
 }
 
 pub(super) fn edit_menu(gui: &mut super::GoGui, ui: &mut egui::Ui) {
     ui.menu_button("Edit", |ui| {
-        if ui.button("Undo (Ctrl+Z)").clicked() && gui.edit_mode {
+        if ui
+            .add_enabled(gui.edit_mode && gui.record.can_undo(), egui::Button::new("Undo (Ctrl+Z)"))
+            .clicked()
+        {
+            gui.commit_comment_edit();
             gui.record.undo();
+            gui.scroll_to_node = gui.record.current_index();
+            gui.sync_comment_edit();
             ui.close();
         }
-        if ui.button("Redo (Ctrl+Shift+Z)").clicked() && gui.edit_mode {
+        if ui
+            .add_enabled(
+                gui.edit_mode && gui.record.can_redo(),
+                egui::Button::new("Redo (Ctrl+Shift+Z)"),
+            )
+            .clicked()
+        {
+            gui.commit_comment_edit();
             gui.record.redo();
+            gui.scroll_to_node = gui.record.current_index();
+            gui.sync_comment_edit();
             ui.close();
         }
         if ui
@@ -241,6 +189,11 @@ pub(super) fn edit_menu(gui: &mut super::GoGui, ui: &mut egui::Ui) {
             ))
             .clicked()
         {
+            if gui.edit_mode {
+                gui.commit_comment_edit();
+                gui.marking_mode = false;
+                gui.placing_mode = false;
+            }
             gui.edit_mode = !gui.edit_mode;
             ui.close();
         }
@@ -336,39 +289,7 @@ pub(super) fn central_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                                 pos,
                                 gui.record.board_size(),
                             ) {
-                                if !gui.edit_mode {
-                                    return;
-                                }
-                                if gui.marking_mode {
-                                    let marks = gui.record.get_marks();
-                                    if let Some(existing) = marks.get(&pt) {
-                                        if *existing == gui.current_mark {
-                                            gui.record.remove_mark(pt);
-                                        } else {
-                                            gui.record.set_mark(pt, gui.current_mark);
-                                        }
-                                    } else {
-                                        gui.record.set_mark(pt, gui.current_mark);
-                                    }
-                                } else if gui.placing_mode {
-                                    let stones = gui.record.get_stones();
-                                    if let Some(existing_color) = stones.get(&pt) {
-                                        if *existing_color == gui.placing_color {
-                                            gui.record.remove_stone(pt);
-                                        } else {
-                                            gui.record.place_stone(pt, gui.placing_color);
-                                        }
-                                    } else {
-                                        gui.record.place_stone(pt, gui.placing_color);
-                                    }
-                                } else {
-                                    let next_color = gui.next_move_color();
-                                    let mv = go_game::model::Move::new(next_color, pt);
-                                    if let Err(e) = gui.record.add_move(mv) {
-                                        gui.show_illegal_move_popup = true;
-                                        gui.illegal_move_error = Some(format!("{:?}", e));
-                                    }
-                                }
+                                handle_board_primary_click(gui, pt);
                             }
                         }
                     }
@@ -404,15 +325,31 @@ pub(super) fn central_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                 |ui| {
                     if gui.show_comment_panel {
                         ui.label("Comment");
-                        ui.add(egui::TextEdit::multiline(&mut gui.comment_edit).desired_rows(4));
+                        let comment_response = ui
+                            .add(egui::TextEdit::multiline(&mut gui.comment_edit).desired_rows(4));
+                        if comment_response.lost_focus() {
+                            gui.commit_comment_edit();
+                        }
                         ui.horizontal(|ui| {
-                            if ui.button("Save").clicked() && gui.edit_mode {
-                                if let Some(i) = gui.record.current_index() {
-                                    gui.record.set_comment(i, gui.comment_edit.clone());
-                                }
+                            let comment_dirty = gui.record.current_index().is_some_and(|idx| {
+                                gui.record.get_comment(idx).as_deref().unwrap_or_default()
+                                    != gui.comment_edit
+                            });
+                            if ui
+                                .add_enabled(
+                                    gui.edit_mode && comment_dirty,
+                                    egui::Button::new("Save comment"),
+                                )
+                                .clicked()
+                            {
+                                gui.commit_comment_edit();
                             }
-                            if ui.button("Clear").clicked() {
+                            if ui
+                                .add_enabled(gui.edit_mode, egui::Button::new("Clear comment"))
+                                .clicked()
+                            {
                                 gui.comment_edit.clear();
+                                gui.commit_comment_edit();
                             }
                         });
                         ui.separator();
@@ -558,6 +495,7 @@ pub(super) fn central_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                                 }
                             }
                             if resp.clicked() {
+                                gui.commit_comment_edit();
                                 gui.record.go_to_index(*idx);
                                 gui.comment_edit = info.comment.clone().unwrap_or_default();
                             }
@@ -617,39 +555,7 @@ pub(super) fn central_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                     if let Some(pt) =
                         super::board::screen_pos_to_point(board_rect, pos, gui.record.board_size())
                     {
-                        if !gui.edit_mode {
-                            return;
-                        }
-                        if gui.placing_mode {
-                            let stones = gui.record.get_stones();
-                            if let Some(existing_color) = stones.get(&pt) {
-                                if *existing_color == gui.placing_color {
-                                    gui.record.remove_stone(pt);
-                                } else {
-                                    gui.record.place_stone(pt, gui.placing_color);
-                                }
-                            } else {
-                                gui.record.place_stone(pt, gui.placing_color);
-                            }
-                        } else if gui.marking_mode {
-                            let marks = gui.record.get_marks();
-                            if let Some(existing) = marks.get(&pt) {
-                                if *existing == gui.current_mark {
-                                    gui.record.remove_mark(pt);
-                                } else {
-                                    gui.record.set_mark(pt, gui.current_mark);
-                                }
-                            } else {
-                                gui.record.set_mark(pt, gui.current_mark);
-                            }
-                        } else {
-                            let next_color = gui.next_move_color();
-                            let mv = go_game::model::Move::new(next_color, pt);
-                            if let Err(e) = gui.record.add_move(mv) {
-                                gui.show_illegal_move_popup = true;
-                                gui.illegal_move_error = Some(format!("{:?}", e));
-                            }
-                        }
+                        handle_board_primary_click(gui, pt);
                     }
                 }
             }
@@ -673,9 +579,48 @@ pub(super) fn central_panel(gui: &mut super::GoGui, ui: &mut egui::Ui) {
     });
 }
 
+fn handle_board_primary_click(gui: &mut super::GoGui, pt: go_game::Point) {
+    if !gui.edit_mode {
+        return;
+    }
+    gui.commit_comment_edit();
+    if gui.marking_mode {
+        let marks = gui.record.get_marks();
+        if let Some(existing) = marks.get(&pt) {
+            if *existing == gui.current_mark {
+                gui.record.remove_mark(pt);
+            } else {
+                gui.record.set_mark(pt, gui.current_mark);
+            }
+        } else {
+            gui.record.set_mark(pt, gui.current_mark);
+        }
+    } else if gui.placing_mode {
+        let stones = gui.record.get_stones();
+        if let Some(existing_color) = stones.get(&pt) {
+            if *existing_color == gui.placing_color {
+                gui.record.remove_stone(pt);
+            } else {
+                gui.record.place_stone(pt, gui.placing_color);
+            }
+        } else {
+            gui.record.place_stone(pt, gui.placing_color);
+        }
+    } else {
+        let next_color = gui.next_move_color();
+        let mv = go_game::model::Move::new(next_color, pt);
+        if let Err(e) = gui.record.add_move(mv) {
+            gui.show_illegal_move_popup = true;
+            gui.illegal_move_error = Some(format!("{:?}", e));
+        }
+    }
+    gui.scroll_to_node = gui.record.current_index();
+    gui.sync_comment_edit();
+}
+
 pub(super) fn status_bar(gui: &mut super::GoGui, ui: &mut egui::Ui) {
     egui::Panel::bottom("status").show_inside(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(format!(
                 "Move: {}/{}",
                 gui.record.current_move_number(),
@@ -717,23 +662,7 @@ pub(super) fn status_bar(gui: &mut super::GoGui, ui: &mut egui::Ui) {
             }
             ui.separator();
             if ui.button("Game Info").clicked() {
-                let info = gui.record.get_game_info();
-                gui.info_game_name = info.game_name.unwrap_or_default();
-                gui.info_black = info.black.unwrap_or_default();
-                gui.info_black_rank = info.black_rank.unwrap_or_default();
-                gui.info_white = info.white.unwrap_or_default();
-                gui.info_white_rank = info.white_rank.unwrap_or_default();
-                gui.info_event = info.event.unwrap_or_default();
-                gui.info_round = info.round.unwrap_or_default();
-                gui.info_place = info.place.unwrap_or_default();
-                gui.info_date = info.date.unwrap_or_default();
-                gui.info_komi = info.komi.unwrap_or_default();
-                gui.info_result = info.result.unwrap_or_default();
-                gui.info_rules = info.rules.unwrap_or_default();
-                gui.info_handicap = info.handicap.unwrap_or_default();
-                gui.info_black_team = info.black_team.unwrap_or_default();
-                gui.info_white_team = info.white_team.unwrap_or_default();
-                gui.info_user = info.user.unwrap_or_default();
+                gui.load_info_fields_from_record();
                 gui.show_info_window = true;
             }
         });
@@ -843,6 +772,7 @@ pub(super) fn info_window(gui: &mut super::GoGui, ctx: &egui::Context) {
                             gui.show_info_window = false;
                         }
                         if styled_button(ui, "Save", true).clicked() {
+                            gui.commit_comment_edit();
                             let info = go_game::record::GameInfo {
                                 game_name: if gui.info_game_name.is_empty() {
                                     None
@@ -1023,7 +953,10 @@ pub(super) fn context_menu(gui: &mut super::GoGui, ctx: &egui::Context) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(idx) = node_idx {
                         if styled_button(ui, "Go to", true).clicked() {
+                            gui.commit_comment_edit();
                             gui.record.go_to_index(idx);
+                            gui.scroll_to_node = gui.record.current_index();
+                            gui.sync_comment_edit();
                             gui.context_node = None;
                             gui.context_point = None;
                             close_context = true;
@@ -1077,14 +1010,10 @@ pub(super) fn tree_context_menu(gui: &mut super::GoGui, ctx: &egui::Context) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(idx) = node_idx {
                         if styled_button(ui, "Go to", true).clicked() {
+                            gui.commit_comment_edit();
                             gui.record.go_to_index(idx);
-                            gui.comment_edit = gui
-                                .record
-                                .all_nodes()
-                                .into_iter()
-                                .find(|(i, _)| *i == idx)
-                                .map(|(_, info)| info.comment.unwrap_or_default())
-                                .unwrap_or_default();
+                            gui.scroll_to_node = gui.record.current_index();
+                            gui.sync_comment_edit();
                             gui.tree_context_node = None;
                             close_tree_context = true;
                             ui.close();
@@ -1152,9 +1081,13 @@ pub(super) fn delete_confirm_dialog(gui: &mut super::GoGui, ctx: &egui::Context)
                     }
                     if styled_button(ui, "Delete", true).clicked() {
                         if let Some(idx) = gui.confirm_delete_node {
+                            gui.commit_comment_edit();
                             if let Err(e) = gui.record.delete_subtree(idx) {
                                 gui.error_message = format!("Delete failed: {}", e);
                                 gui.show_error_window = true;
+                            } else {
+                                gui.scroll_to_node = gui.record.current_index();
+                                gui.sync_comment_edit();
                             }
                         }
                         close_dialog = true;
@@ -1240,6 +1173,7 @@ pub(super) fn new_game_dialog(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                     }
                     if styled_button(ui, "Create", true).clicked() {
                         if gui.new_game_from_tree_selector {
+                            gui.commit_comment_edit();
                             gui.record.add_root(
                                 gui.new_game_board_size,
                                 &gui.new_game_rules,
@@ -1282,6 +1216,7 @@ pub(super) fn new_game_dialog(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                                 );
                             }
                             gui.record.first();
+                            gui.current_file_path = None;
                             gui.info_game_name.clear();
                             gui.info_black.clear();
                             gui.info_black_rank.clear();
@@ -1303,6 +1238,7 @@ pub(super) fn new_game_dialog(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                             gui.info_white_team.clear();
                             gui.info_user.clear();
                             gui.comment_edit.clear();
+                            gui.record.mark_saved();
                         }
                         close_dialog = true;
                     }
@@ -1334,6 +1270,7 @@ pub(super) fn tree_selector_dialog(gui: &mut super::GoGui, ui: &mut egui::Ui) {
                 let is_current = Some(root_idx) == current_root;
                 let label = format!("Tree {}", i + 1);
                 if ui.selectable_label(is_current, &label).clicked() {
+                    gui.commit_comment_edit();
                     gui.record.switch_to_root(root_idx);
                     gui.move_order_offset = 0;
                     gui.scroll_to_node = gui.record.current_index();

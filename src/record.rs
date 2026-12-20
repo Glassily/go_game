@@ -19,6 +19,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 
 use chardetng::EncodingDetector;
@@ -85,6 +86,8 @@ pub struct GoRecord {
     ko_point: Option<Point>,
     /// 当前下一步该谁走
     next_to_move: Color,
+    /// 自上次载入或成功保存以来，文档内容是否发生变化
+    modified: bool,
 }
 
 impl Default for GoRecord {
@@ -114,14 +117,10 @@ impl GoRecord {
         root_data.insert(Property::RU, vec!["Japanese".to_string()]);
         root_data.insert(Property::KM, vec!["6.5".to_string()]);
 
-        let tree = GameTree::from(root_data);
-        let current_idx = tree.get_roots().first().copied();
-        let current_root = current_idx;
-
         Self {
-            tree,
-            current_idx,
-            current_root,
+            tree: GameTree::new(),
+            current_idx: None,
+            current_root: None,
             board: Board::new(size),
             black_captures: 0,
             white_captures: 0,
@@ -129,7 +128,17 @@ impl GoRecord {
             future: Vec::new(),
             ko_point: None,
             next_to_move: Color::Black,
+            modified: true,
         }
+        .with_initial_root(root_data)
+    }
+
+    fn with_initial_root(mut self, root_data: HashMap<Property, Vec<String>>) -> Self {
+        self.tree = GameTree::from(root_data);
+        let root = self.tree.get_first_root();
+        self.current_idx = root;
+        self.current_root = root;
+        self
     }
 
     /// 获取第一个根节点索引
@@ -197,20 +206,18 @@ impl GoRecord {
 
         if handicap > 1 {
             // 让子棋：在星位放置黑子，设置贴目为 0.5
-            let star_points = Self::get_handicap_points(handicap, size);
-            self.board = Self::setup_board(size, handicap);
-            self.set_root_property(Property::HA, vec![handicap.to_string()]);
-
-            let ab_values: Vec<String> = star_points
-                .iter()
-                .filter(|pt| pt.is_valid(size))
-                .map(|pt| pt.to_sgf())
-                .collect();
-            self.set_root_property(Property::AB, ab_values);
-            self.set_root_property(Property::KM, vec!["0.5".to_string()]);
+            if let Some(root) = self.get_current_root() {
+                let ab_values: Vec<String> = Self::get_handicap_points(handicap, size)
+                    .iter()
+                    .filter(|pt| pt.is_valid(size))
+                    .map(|pt| pt.to_sgf())
+                    .collect();
+                self.set_root_property_for(root, Property::HA, vec![handicap.to_string()]);
+                self.set_root_property_for(root, Property::AB, ab_values);
+                self.set_root_property_for(root, Property::KM, vec!["0.5".to_string()]);
+            }
         } else {
-            self.board = Board::new(size);
-            if let Some(root) = self.get_first_root() {
+            if let Some(root) = self.get_current_root() {
                 if let Some(node) = self.tree.get_node_mut(root) {
                     node.data.remove(&Property::HA);
                     node.data.remove(&Property::AB);
@@ -218,27 +225,14 @@ impl GoRecord {
             }
         }
 
-        // 同步棋盘状态
+        // 从树重建棋盘、提子数和行棋方。
         if self.current_idx.is_some() {
             self.rebuild_board_to(self.current_idx);
+        } else {
+            self.board = Board::new(size);
+            self.next_to_move = self.calculate_next_to_move();
         }
-        self.next_to_move = self.calculate_next_to_move();
-    }
-
-    /// 根据让子数设置棋盘初始局面
-    fn setup_board(size: u8, handicap: u8) -> Board {
-        if handicap <= 1 {
-            return Board::new(size);
-        }
-
-        let mut board = Board::new(size);
-        let star_points = Self::get_handicap_points(handicap, size);
-        for pt in star_points {
-            if pt.is_valid(size) {
-                board.set(pt, Color::Black);
-            }
-        }
-        board
+        self.modified = true;
     }
 
     /// 获取让子点坐标列表（星位）
@@ -411,7 +405,14 @@ impl GoRecord {
         if let Some(root) = self.get_current_root() {
             if let Some(node) = self.tree.get_node_mut(root) {
                 node.set(prop, values);
+                self.modified = true;
             }
+        }
+    }
+
+    fn set_root_property_for(&mut self, root: usize, prop: Property, values: Vec<String>) {
+        if let Some(node) = self.tree.get_node_mut(root) {
+            node.set(prop, values);
         }
     }
 
@@ -588,6 +589,7 @@ impl GoRecord {
         let snapshot = self.snapshot();
         self.history.push(snapshot);
         self.future.clear();
+        self.modified = true;
     }
 
     /// 撤销上一次操作
@@ -598,6 +600,7 @@ impl GoRecord {
             let current = self.snapshot();
             self.future.push(current);
             self.restore_snapshot(previous);
+            self.modified = true;
         }
     }
 
@@ -607,7 +610,13 @@ impl GoRecord {
             let current = self.snapshot();
             self.history.push(current);
             self.restore_snapshot(next);
+            self.modified = true;
         }
+    }
+
+    /// 当前树与其标记保存完后，清空「未保存」状态。
+    pub fn mark_saved(&mut self) {
+        self.modified = false;
     }
 
     /// 检查是否可以撤销
@@ -699,6 +708,11 @@ impl GoRecord {
     /// 获取下一步该谁走（从缓存字段返回）
     pub fn next_to_move(&self) -> Color {
         self.next_to_move
+    }
+
+    /// 是否存在尚未保存的文档修改；纯导航和浏览不会修改此状态。
+    pub fn is_modified(&self) -> bool {
+        self.modified
     }
 
     /// 计算下一步该谁走
@@ -1137,6 +1151,7 @@ impl GoRecord {
         let root = self.tree.get_first_root();
         self.current_idx = root;
         self.current_root = root;
+        self.modified = false;
 
         // 通过重建棋盘应用所有节点
         self.rebuild_board_to(self.current_idx);
@@ -1153,8 +1168,96 @@ impl GoRecord {
 
     /// 保存到文件
     pub fn save_to_file(&self, path: &Path) -> Result<(), crate::GoError> {
-        let s = crate::sgf::export(&self.tree)?;
-        fs::write(path, s).map_err(Into::into)
+        let sgf = crate::sgf::export(&self.tree)?;
+        let target = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()?.join(path)
+        };
+        let parent = target
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .ok_or_else(|| {
+                crate::GoError::Io(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "target path has no parent directory",
+                ))
+            })?;
+        let mut temp = tempfile::Builder::new()
+            .prefix(".go_game-")
+            .suffix(".sgf.tmp")
+            .tempfile_in(parent)?;
+        temp.write_all(sgf.as_bytes())?;
+        temp.as_file().sync_all()?;
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+            use windows_sys::Win32::Storage::FileSystem::{
+                MOVEFILE_WRITE_THROUGH, MoveFileExW, ReplaceFileW,
+            };
+            // ReplaceFileW cannot replace a file while this process still has the
+            // temporary file open. Keep TempPath for cleanup, but close the handle first.
+            let mut temp_guard = temp.into_temp_path();
+            let wide = |value: &std::ffi::OsStr| -> Vec<u16> {
+                value.encode_wide().chain(Some(0)).collect()
+            };
+            let temp_path = wide(temp_guard.as_os_str());
+            let target_path = wide(target.as_os_str());
+            // SAFETY: both pointers are NUL-terminated UTF-16 buffers that outlive the calls.
+            let replaced = unsafe {
+                ReplaceFileW(
+                    target_path.as_ptr(),
+                    temp_path.as_ptr(),
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                )
+            };
+            if replaced == 0 {
+                let error = std::io::Error::last_os_error();
+                if error.raw_os_error() != Some(ERROR_FILE_NOT_FOUND as i32) {
+                    // On failure Drop removes the still-present temporary file.
+                    return Err(error.into());
+                }
+                // SAFETY: pointers are NUL-terminated and remain valid for the whole call.
+                let moved = unsafe {
+                    MoveFileExW(
+                        temp_path.as_ptr(),
+                        target_path.as_ptr(),
+                        MOVEFILE_WRITE_THROUGH,
+                    )
+                };
+                if moved == 0 {
+                    return Err(std::io::Error::last_os_error().into());
+                }
+            }
+            // The original temporary path no longer exists. Disable cleanup before closing
+            // the handle so Drop never attempts to delete the freshly replaced target.
+            temp_guard.disable_cleanup(true);
+            drop(temp_guard);
+        }
+
+        #[cfg(not(windows))]
+        {
+            temp.persist(&target)
+                .map_err(|error| crate::GoError::Io(error.error))?;
+        }
+        Ok(())
+    }
+
+    /// 写入整个 SGF 集合到一个新文件；目标文件已存在时不会覆盖。
+    pub fn write_new_file(&self, path: &Path) -> Result<(), crate::GoError> {
+        let sgf = crate::sgf::export(&self.tree)?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        file.write_all(sgf.as_bytes())?;
+        file.sync_all()?;
+        Ok(())
     }
 
     /// 自动检测编码并解码 SGF 内容

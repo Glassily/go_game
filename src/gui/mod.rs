@@ -11,6 +11,7 @@ use go_game::record::{GoRecord, StoneMark, default_komi};
 
 mod board;
 mod event;
+mod files;
 mod helpers;
 mod panels;
 
@@ -142,6 +143,14 @@ pub struct GoGui {
     placing_mode: bool,
     /// 摆子的颜色
     placing_color: Color,
+    /// 未保存修改询问对话框
+    show_unsaved_dialog: bool,
+    /// 未保存修改询问后应继续的操作（打开/新建/退出）
+    pending_file_action: Option<files::PendingFileAction>,
+    /// 是否已在保存/放弃后允许真正关闭窗口
+    allow_close: bool,
+    /// 当前已设置的窗口标题，避免每帧发送 Title 命令
+    last_window_title: String,
 }
 
 impl GoGui {
@@ -208,6 +217,10 @@ impl GoGui {
             placing_color: Color::Black,
             show_tree_selector: false,
             board_disabled: false,
+            show_unsaved_dialog: false,
+            pending_file_action: None,
+            allow_close: false,
+            last_window_title: String::new(),
         }
     }
 
@@ -233,6 +246,42 @@ impl GoGui {
             color
         }
     }
+
+    pub(super) fn toggle_placing_mode(&mut self) {
+        if !self.edit_mode {
+            return;
+        }
+        self.placing_mode = !self.placing_mode;
+        if self.placing_mode {
+            self.marking_mode = false;
+            self.placing_color = self.next_move_color();
+        }
+    }
+
+    pub(super) fn toggle_marking_mode(&mut self) {
+        if !self.edit_mode {
+            return;
+        }
+        self.marking_mode = !self.marking_mode;
+        if self.marking_mode {
+            self.placing_mode = false;
+            self.show_mark_panel = true;
+        }
+    }
+
+    pub(super) fn add_pass_move(&mut self) {
+        if !self.edit_mode {
+            return;
+        }
+        let mv = go_game::Move::pass(self.next_move_color());
+        if let Err(error) = self.record.add_move(mv) {
+            self.show_illegal_move_popup = true;
+            self.illegal_move_error = Some(format!("{:?}", error));
+        } else {
+            self.scroll_to_node = self.record.current_index();
+            self.sync_comment_edit();
+        }
+    }
 }
 
 impl eframe::App for GoGui {
@@ -246,14 +295,13 @@ impl eframe::App for GoGui {
             || self.show_error_window
             || self.show_illegal_move_popup
             || self.show_new_game_dialog
-            || self.show_tree_selector;
+            || self.show_tree_selector
+            || self.show_unsaved_dialog;
         if !any_dialog_open {
             self.board_disabled = false;
         }
 
-        ui.input(|input| {
-            event::handle_input(self, input);
-        });
+        event::handle_input(self, ui.ctx());
         // 渲染各个面板
         self.top_panel(ui);
         self.status_bar(ui);
@@ -266,6 +314,9 @@ impl eframe::App for GoGui {
         self.delete_confirm_dialog(ui);
         self.new_game_dialog(ui);
         self.tree_selector_dialog(ui);
+        self.unsaved_changes_dialog(ui.ctx());
+        self.handle_close_request(ui.ctx());
+        self.update_window_title(ui.ctx());
     }
 }
 
