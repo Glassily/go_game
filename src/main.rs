@@ -4,17 +4,31 @@ use eframe::egui::{Context, FontData, FontDefinitions};
 
 mod gui;
 
-fn main() {
+fn run_editor() -> eframe::Result {
     let mut options = NativeOptions::default();
-    options.viewport = egui::viewport::ViewportBuilder::default().with_inner_size(egui::Vec2::new(1200.0, 800.0));
-    let _ = eframe::run_native(
+    options.viewport =
+        egui::viewport::ViewportBuilder::default().with_inner_size(egui::Vec2::new(1200.0, 800.0));
+    eframe::run_native(
         "Go Game - SGF Editor",
         options,
         Box::new(|cc| {
             setup_custom_fonts(&cc.egui_ctx);
             Ok(Box::new(gui::GoGui::new()))
         }),
-    );
+    )
+}
+
+fn main() {
+    // Release 构建在 Windows 上不显示控制台；--version 使用 stdout，
+    // 输出会在 Windows 的 CI/终端中供打包前冒烟测试读取。
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if let Err(error) = run_editor() {
+        eprintln!("Failed to start editor: {error}");
+        std::process::exit(1);
+    }
 }
 
 fn setup_custom_fonts(ctx: &Context) {

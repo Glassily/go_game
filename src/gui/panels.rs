@@ -160,7 +160,10 @@ pub(super) fn file_menu(gui: &mut super::GoGui, ui: &mut egui::Ui) {
 pub(super) fn edit_menu(gui: &mut super::GoGui, ui: &mut egui::Ui) {
     ui.menu_button("Edit", |ui| {
         if ui
-            .add_enabled(gui.edit_mode && gui.record.can_undo(), egui::Button::new("Undo (Ctrl+Z)"))
+            .add_enabled(
+                gui.edit_mode && gui.record.can_undo(),
+                egui::Button::new("Undo (Ctrl+Z)"),
+            )
             .clicked()
         {
             gui.commit_comment_edit();

@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+
+jobs:
+  rust-checks:
+    name: Format and Clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: quality
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Lint library and tests
+        run: |
+          # 这次提供的是持续 CI 基线：保持 windows/macos 纯逻辑测试不被
+          # 旧代码的 lint 噪音阻断；历史风格问题待现有代码清理后再启用。
+          cargo clippy --locked --all-targets -- \
+            -D warnings \
+            -A clippy::collapsible-if \
+            -A clippy::module-inception \
+            -A clippy::len-zero \
+            -A clippy::nonminimal-bool \
+            -A clippy::should-implement-trait \
+            -A clippy::unnecessary-to-owned \
+            -A clippy::needless-borrow \
+            -A clippy::too-many-arguments \
+            -A clippy::if-same-then-else \
+            -A clippy::field-reassign-with-default \
+            -A clippy::unnecessary-get-then-check
+
+  test:
+    name: Test / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: test
+      - name: Run unit and integration tests
+        run: cargo test --locked --all-targets
+      - name: Validate release script and matrix
+        shell: python
+        run: |
+          from pathlib import Path
+          import py_compile
+          py_compile.compile(".github/scripts/verify_release.py", doraise=True)
+          import json
+          data = json.loads(Path(".github/release/platforms.json").read_text(encoding="utf-8"))
+          assert len(data["platforms"]) == 3
+
+  build-artifacts:
+    name: Build / ${{ matrix.os }}
+    needs: [rust-checks, test]
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: desktop
+      - name: Test release build
+        run: |
+          cargo test --locked --release --all-targets
+          cargo build --locked --release
+      - name: Upload sample artifact
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ci-build-${{ runner.os }}
+          path: |
+            Cargo.toml
+            README.md
+          retention-days: 7
+
+  verify-runner-matrix:
+    name: Verify runner metadata
+    needs: rust-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate release matrix and YAML shape
+        shell: python
+        run: |
+          import importlib.util
+          import json
+          from pathlib import Path
+
+          releases = Path(".github/release/platforms.json")
+          data = json.loads(releases.read_text(encoding="utf-8"))
+          assert set(data["platforms"]) == {"linux", "windows", "macos"}
+          for platform, item in data["platforms"].items():
+              assert item["os"], f"missing OS for {platform}"
+              assert item["runner"], f"missing runner for {platform}"
+              assert "{version}" in item["archive"], f"missing version placeholder for {platform}"
+          spec = importlib.util.spec_from_file_location("verify_release", ".github/scripts/verify_release.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          matrix = module.release_matrix("0.1.2")
+          assert all(set(item) >= {"os", "runner", "target", "archive", "binary", "prefix"} for item in matrix.values())

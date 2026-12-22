@@ -1,97 +1,281 @@
-name: Create Release
+name: Release
 
 on:
   push:
     tags:
-      - 'v*.*.*'
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to release (e.g., v1.2.3)'
+        description: "Existing tag matching Cargo.toml; empty uses the run ref"
         required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  create_release:
-    name: Create release
-    runs-on: ubuntu-latest
+  validate:
+    name: Validate release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
-      upload_url: ${{ steps.create_release.outputs.upload_url }}
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+      matrix: ${{ steps.tag.outputs.matrix }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Create GitHub Release
-        id: create_release
-        uses: actions/create-release@v1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
-          release_name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
-          body: |
-            自动发布由 workflow 创建的发布说明。
-          draft: false
-          prerelease: false
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tag
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${REQUESTED_TAG:-$GITHUB_REF_NAME}"
+          tag="${tag#refs/tags/}"
+          python3 .github/scripts/verify_release.py tag "$tag"
+          git cat-file -e "refs/tags/${tag}^{commit}"
+          echo "tag_commit=$(git rev-parse "refs/tags/${tag}^{commit}")" >> "$GITHUB_OUTPUT"
 
-  build:
-    name: Build and upload artifacts
-    needs: create_release
+  checks:
+    name: Required checks
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.validate.outputs.tag_commit }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: quality
+      - name: Formatting and lint baseline
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- \
+            -D warnings \
+            -A clippy::collapsible-if \
+            -A clippy::module-inception \
+            -A clippy::len-zero \
+            -A clippy::nonminimal-bool \
+            -A clippy::should-implement-trait \
+            -A clippy::unnecessary-to-owned \
+            -A clippy::needless-borrow \
+            -A clippy::too-many-arguments \
+            -A clippy::if-same-then-else \
+            -A clippy::field-reassign-with-default \
+            -A clippy::unnecessary-get-then-check
+      - name: Linux desktop tests
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev
+          cargo test --locked --all-targets
+      - name: Verify clean build and script syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release
+          target/release/go_game --version
+          python3 -c "import ast, pathlib; ast.parse(pathlib.Path('.github/scripts/verify_release.py').read_text(encoding='utf-8'))"
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+  test:
+    name: Tests / ${{ matrix.os }}
+    needs: validate
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    env:
-      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        os: [windows-latest, macos-15]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Rust
-        uses: actions-rs/toolchain@v1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          toolchain: stable
-
-      - name: Build (release)
-        run: cargo build --release
-
-      - name: Package (non-windows)
-        if: runner.os != 'Windows'
-        run: |
-          mkdir -p dist
-          BIN=target/release/go_game
-          if [ ! -f "$BIN" ]; then echo "binary not found: $BIN"; exit 1; fi
-          cp "$BIN" dist/go_game
-          tar -czf dist/go_game-${RELEASE_TAG}-${{ matrix.os }}.tar.gz -C dist go_game
-
-      - name: Package (windows)
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          $bin = 'target\release\go_game.exe'
-          if (!(Test-Path $bin)) { Write-Error "binary not found: $bin"; exit 1 }
-          Copy-Item $bin 'dist\go_game.exe' -Force
-          Compress-Archive -Path 'dist\go_game.exe' -DestinationPath "dist\go_game-${env:RELEASE_TAG}-${{ matrix.os }}.zip" -Force
-
-      - name: Upload asset (non-windows)
-        if: runner.os != 'Windows'
-        uses: actions/upload-release-asset@v1
+          ref: ${{ needs.validate.outputs.tag_commit }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          upload_url: ${{ needs.create_release.outputs.upload_url }}
-          asset_path: dist/go_game-${{ env.RELEASE_TAG }}-${{ matrix.os }}.tar.gz
-          asset_name: go_game-${{ env.RELEASE_TAG }}-${{ matrix.os }}.tar.gz
-          asset_content_type: application/gzip
+          shared-key: test
+      - name: Locked unit and integration tests
+        run: cargo test --locked --all-targets
+
+  package:
+    name: Package / ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    needs: [validate, checks, test]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.checks.result == 'success' && needs.test.result == 'success' }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.validate.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.validate.outputs.tag_commit }}
+          persist-credentials: false
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "${{ github.workspace }} -> target"
+          key: ${{ matrix.target }}
+      - name: Build optimized executable
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload asset (windows)
-        if: runner.os == 'Windows'
-        uses: actions/upload-release-asset@v1
-        with:
-          upload_url: ${{ needs.create_release.outputs.upload_url }}
-          asset_path: dist/go_game-${{ env.RELEASE_TAG }}-${{ matrix.os }}.zip
-          asset_name: go_game-${{ env.RELEASE_TAG }}-${{ matrix.os }}.zip
-          asset_content_type: application/zip
+          TARGET_TRIPLE: ${{ matrix.target }}
+        run: cargo build --locked --release --target "$TARGET_TRIPLE"
+      - name: Verify and archive executable
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TRIPLE: ${{ matrix.target }}
+          BINARY_NAME: ${{ matrix.binary }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          folder="$GITHUB_WORKSPACE/release-out"
+          mkdir -p "$folder"
+          cp "$GITHUB_WORKSPACE/target/$TARGET_TRIPLE/release/$BINARY_NAME" "$folder/$BINARY_NAME"
+          archive="$BINARY_NAME"
+          if [ "$PLATFORM" = linux ]; then archive="go_game-v${VERSION}-linux-x86_64.tar.gz"; fi
+          if [ "$PLATFORM" = windows ]; then archive="go_game-v${VERSION}-win64.zip"; fi
+          if [ "$PLATFORM" = macos ]; then archive="go_game-v${VERSION}-mac-arm64.tar.gz"; fi
+          python3 .github/scripts/verify_release.py package "$folder/$BINARY_NAME" --output-dir "$folder" --archive "$archive" --mirror "$folder/build-${TARGET_TRIPLE}.json"
+          cd "$folder"
+          sha256sum "$archive" > "$archive.sha256"
+      - name: Upload platform bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-${{ matrix.platform }}-${{ needs.validate.outputs.version }}
+          path: |
+            release-out/${{ matrix.binary }}
+            release-out/*.tmp
+            release-out/build-*.json
+          if-no-files-found: error
+          retention-days: 14
 
+  publish:
+    name: Publish verified release
+    needs: [validate, checks, test, package]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.checks.result == 'success' && needs.test.result == 'success' && needs.package.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+      PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.validate.outputs.tag_commit }}
+          persist-credentials: false
+      - name: Prepare a draft release
+        shell: bash
+        env:
+          RELEASE_ID: ${{ vars.GO_GAME_RELEASE_ID || '' }}
+        run: |
+          set -euo pipefail
+          existing_id=""
+          view_error="$RUNNER_TEMP/release-view.txt"
+          if existing_id="$(gh release view "$RELEASE_TAG" --json databaseId --jq '.databaseId' 2>"$view_error")"; then
+            :
+          elif grep -qE '404|not found|Not Found' "$view_error"; then
+            existing_id=""
+          else
+            cat "$view_error" >&2
+            exit 1
+          fi
+          if [ -n "$existing_id" ] && [ -n "$RELEASE_ID" ] && [ "$existing_id" = "$RELEASE_ID" ]; then
+            draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
+            if [ "$draft" != true ]; then
+              echo "Refusing to alter a published release: $RELEASE_TAG" >&2
+              exit 1
+            fi
+          elif [ -n "$existing_id" ]; then
+            echo "A different release already exists for $RELEASE_TAG; use a new version." >&2
+            exit 1
+          else
+            gh release create "$RELEASE_TAG" --draft --verify-tag --title "$RELEASE_TAG" \
+              --notes "Go Game ${RELEASE_TAG} — cross-platform SGF editor. Draft generated from [${GITHUB_SHA:0:12}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})."
+            existing_id="$(gh release view "$RELEASE_TAG" --json databaseId --jq '.databaseId')"
+          fi
+          if [ -n "$RELEASE_ID" ] && [ "$existing_id" != "$RELEASE_ID" ]; then
+            echo "Release ID changed unexpectedly." >&2
+            exit 1
+          fi
+          echo "RELEASE_ID=${existing_id}" >> "$GITHUB_ENV"
+      - name: Download and verify each platform before upload
+        shell: bash
+        env:
+          RELEASE_ID: ${{ env.RELEASE_ID }}
+        run: |
+          set -euo pipefail
+          : > "$GITHUB_STEP_SUMMARY"
+          for platform in linux windows macos; do
+            artifact="release-${platform}-${RELEASE_VERSION}"
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir "verified-assets/${platform}"
+            cd "verified-assets/${platform}"
+            binary="$(find release-out -maxdepth 1 -type f \( -name '*.exe' -o -name 'go_game' \) -print -quit)"
+            json="$(find release-out -maxdepth 1 -name 'build-*.json' -print -quit)"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/verify_release.py" verify release-out --platform "$platform" --record "$json" --binary "$binary"
+            expected_release_id="$RELEASE_ID"
+            if [ -n "$expected_release_id" ] && [ "$(gh release view "$RELEASE_TAG" --json databaseId --jq '.databaseId')" != "$expected_release_id" ]; then
+              echo "Release changed during upload; stopping." >&2
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber release-out/go_game-v*
+            cd "$GITHUB_WORKSPACE"
+          done
+      - name: Recheck downloaded assets before publishing
+        shell: bash
+        env:
+          RELEASE_ID: ${{ env.RELEASE_ID }}
+        run: |
+          set -euo pipefail
+          for platform in linux windows macos; do
+            dir="verified-assets/${platform}"
+            binary="$(find "$dir/release-out" -maxdepth 1 -type f \( -name '*.exe' -o -name 'go_game' \) -print -quit)"
+            mkdir -p "downloaded/${platform}"
+            rm -f "downloaded/${platform}"/*.zip "downloaded/${platform}"/*.tar.gz "downloaded/${platform}"/*.sha256
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "downloaded/${platform}"
+            cp "$binary" "downloaded/${platform}/$(basename "$binary")"
+            python3 .github/scripts/verify_release.py verify "downloaded/${platform}" --platform "$platform" --record "$dir/release-out/$(basename "$(find "$dir/release-out" -maxdepth 1 -name 'build-*.json' -print -quit)")" --binary "$binary"
+          done
+      - name: Publish verified draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          current="$(gh release view "$RELEASE_TAG" --json databaseId --jq '.databaseId')"
+          if [ "$current" != "$RELEASE_ID" ]; then echo "Draft ID changed; refusing to publish." >&2; exit 1; fi
+          if [ "$PRERELEASE" = true ]; then latest=false; else latest=true; fi
+          if [ "$PRERELEASE" = true ]; then prerelease=true; else prerelease=false; fi
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -f draft=false -F prerelease="$prerelease" -F make_latest="$latest"

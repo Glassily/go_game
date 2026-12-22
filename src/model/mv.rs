@@ -85,7 +85,7 @@ impl Move {
     }
 
     /// 从SGF字符串位置值解析着法
-    /// 
+    ///
     /// 空字符串表示 pass
     pub fn form_sgf_val(s: &str, color: Color, board_size: u8) -> Option<Self> {
         if s.is_empty() {

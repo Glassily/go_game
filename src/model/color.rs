@@ -43,7 +43,6 @@ impl Display for Color {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,10 +51,10 @@ mod tests {
     fn test_color_fmt() {
         let w = Color::White;
         let b = Color::Black;
-        assert_eq!(w,b.opposite());
+        assert_eq!(w, b.opposite());
 
-        assert_eq!("W",w.to_string());
-        assert_eq!("B",b.to_string());
+        assert_eq!("W", w.to_string());
+        assert_eq!("B", b.to_string());
 
         assert_eq!(Color::from_str("W").unwrap(), w);
         assert_eq!(Color::from_str("w").unwrap(), w);
