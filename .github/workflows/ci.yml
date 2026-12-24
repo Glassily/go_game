@@ -32,6 +32,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: quality
+      - name: Install Linux desktop dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Lint library and tests

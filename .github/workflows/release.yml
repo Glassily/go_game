@@ -32,6 +32,7 @@ jobs:
       version: ${{ steps.tag.outputs.version }}
       prerelease: ${{ steps.tag.outputs.prerelease }}
       matrix: ${{ steps.tag.outputs.matrix }}
+      tag_commit: ${{ steps.tag.outputs.tag_commit }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -59,6 +60,8 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.tag_commit }}
           persist-credentials: false
+      - name: Install Linux desktop dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -166,6 +169,8 @@ jobs:
           python3 .github/scripts/verify_release.py package "$folder/$BINARY_NAME" --output-dir "$folder" --archive "$archive" --mirror "$folder/build-${TARGET_TRIPLE}.json"
           cd "$folder"
           sha256sum "$archive" > "$archive.sha256"
+          cd "$GITHUB_WORKSPACE"
+          python3 .github/scripts/verify_release.py bundle "$folder/build-${TARGET_TRIPLE}.zip" --platform "$PLATFORM" --record "$folder/build-${TARGET_TRIPLE}.json" --binary "$folder/$BINARY_NAME"
       - name: Upload platform bundle
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -173,6 +178,9 @@ jobs:
           path: |
             release-out/${{ matrix.binary }}
             release-out/*.tmp
+            release-out/*.zip
+            release-out/*.tar.gz
+            release-out/*.sha256
             release-out/build-*.json
           if-no-files-found: error
           retention-days: 14
@@ -246,7 +254,8 @@ jobs:
             cd "verified-assets/${platform}"
             binary="$(find release-out -maxdepth 1 -type f \( -name '*.exe' -o -name 'go_game' \) -print -quit)"
             json="$(find release-out -maxdepth 1 -name 'build-*.json' -print -quit)"
-            python3 "$GITHUB_WORKSPACE/.github/scripts/verify_release.py" verify release-out --platform "$platform" --record "$json" --binary "$binary"
+            bundle="$(find release-out -maxdepth 1 -name 'build-*.zip' -print -quit)"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/verify_release.py" verify release-out --platform "$platform" --record "$bundle" --binary "$binary"
             expected_release_id="$RELEASE_ID"
             if [ -n "$expected_release_id" ] && [ "$(gh release view "$RELEASE_TAG" --json databaseId --jq '.databaseId')" != "$expected_release_id" ]; then
               echo "Release changed during upload; stopping." >&2
@@ -268,7 +277,8 @@ jobs:
             rm -f "downloaded/${platform}"/*.zip "downloaded/${platform}"/*.tar.gz "downloaded/${platform}"/*.sha256
             gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "downloaded/${platform}"
             cp "$binary" "downloaded/${platform}/$(basename "$binary")"
-            python3 .github/scripts/verify_release.py verify "downloaded/${platform}" --platform "$platform" --record "$dir/release-out/$(basename "$(find "$dir/release-out" -maxdepth 1 -name 'build-*.json' -print -quit)")" --binary "$binary"
+            bundle="$(find "$dir/release-out" -maxdepth 1 -name 'build-*.zip' -print -quit)"
+            python3 .github/scripts/verify_release.py verify "downloaded/${platform}" --platform "$platform" --record "$bundle" --binary "$binary"
           done
       - name: Publish verified draft
         shell: bash
